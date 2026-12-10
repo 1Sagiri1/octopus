@@ -59,11 +59,21 @@ class SupersetClient:
         json_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
+        headers = self._headers()
         try:
             with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-                resp = client.request(
-                    method, url, headers=self._headers(), params=params, json=json_body
-                )
+                if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+                    csrf_resp = client.get(
+                        f"{self.base_url}/api/v1/security/csrf_token/",
+                        headers=headers,
+                    )
+                    if csrf_resp.status_code == 200 and csrf_resp.content:
+                        csrf_token = (csrf_resp.json() or {}).get("result")
+                        if csrf_token:
+                            headers["X-CSRFToken"] = str(csrf_token)
+                            headers["Referer"] = f"{self.base_url}/"
+
+                resp = client.request(method, url, headers=headers, params=params, json=json_body)
         except httpx.HTTPError as exc:
             raise SupersetClientError(
                 f"Failed to connect to Superset at {url}: {exc}", 502

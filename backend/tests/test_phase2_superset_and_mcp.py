@@ -20,6 +20,12 @@ def _make_mock_superset_transport(recorded_puts: list[dict]) -> httpx.MockTransp
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("Authorization") == "Bearer user-personal-jwt"
         path = request.url.path
+        if request.method == "GET" and path == "/api/v1/security/csrf_token/":
+            return httpx.Response(
+                200,
+                json={"result": "mock-csrf-token"},
+                headers={"Set-Cookie": "session=mock-session; Path=/"},
+            )
         if request.method == "GET" and path == "/api/v1/database/":
             return httpx.Response(
                 200,
@@ -69,6 +75,7 @@ def _make_mock_superset_transport(recorded_puts: list[dict]) -> httpx.MockTransp
                 },
             )
         if request.method == "POST" and path == "/api/v1/dataset/":
+            assert request.headers.get("X-CSRFToken") == "mock-csrf-token"
             body = json.loads(request.content.decode("utf-8"))
             assert body["database"] == 1
             assert body["table_name"] == "dwd_warehouse_product_inventory_di"
@@ -102,6 +109,7 @@ def _make_mock_superset_transport(recorded_puts: list[dict]) -> httpx.MockTransp
                 },
             )
         if request.method == "PUT" and path == "/api/v1/dataset/101":
+            assert request.headers.get("X-CSRFToken") == "mock-csrf-token"
             payload = json.loads(request.content.decode("utf-8"))
             recorded_puts.append(payload)
             return httpx.Response(200, json={"id": 101, "result": payload})
