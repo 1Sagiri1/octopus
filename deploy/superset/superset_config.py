@@ -37,8 +37,10 @@ FEATURE_FLAGS = {
 }
 
 # Native Superset MCP Service configuration (ADR-0001 & ADR-0003)
-# Production enforces per-user JWT / API Key authentication inheriting RBAC + RLS.
+# Production enforces per-user JWT authentication inheriting RBAC + RLS.
+SUPERSET_WEBSERVER_ADDRESS = os.environ.get("SUPERSET_WEBSERVER_ADDRESS", "http://localhost:8088")
 MCP_AUTH_ENABLED = os.environ.get("SUPERSET_MCP_AUTH_ENABLED", "true").lower() == "true"
+MCP_JWT_ALGORITHM = os.environ.get("SUPERSET_MCP_JWT_ALGORITHM", "HS256")
 MCP_JWT_SECRET = os.environ.get("SUPERSET_MCP_JWT_SECRET", SECRET_KEY)
 MCP_TOOL_WORKERS = int(os.environ.get("SUPERSET_MCP_TOOL_WORKERS", "4"))
 MCP_METADATA_TOOL_WORKERS = int(os.environ.get("SUPERSET_MCP_METADATA_TOOL_WORKERS", "8"))

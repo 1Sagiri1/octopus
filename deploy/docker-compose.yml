@@ -37,6 +37,7 @@ services:
       context: ./superset
       args:
         SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     container_name: octopus-superset-init
     environment:
       <<: *superset-env
@@ -50,23 +51,26 @@ services:
         condition: service_healthy
       superset-redis:
         condition: service_healthy
-    command: >
-      /bin/sh -c "
-        superset db upgrade &&
-        superset fab create-admin
-          --username $$SUPERSET_ADMIN_USER
-          --firstname Superset
-          --lastname Admin
-          --email $$SUPERSET_ADMIN_EMAIL
-          --password $$SUPERSET_ADMIN_PASSWORD || true &&
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        superset db upgrade
+        superset fab create-admin \
+          --username "$$SUPERSET_ADMIN_USER" \
+          --firstname Superset \
+          --lastname Admin \
+          --email "$$SUPERSET_ADMIN_EMAIL" \
+          --password "$$SUPERSET_ADMIN_PASSWORD" || true
         superset init
-      "
 
   superset-app:
     build:
       context: ./superset
       args:
         SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     container_name: octopus-superset-app
     environment:
       <<: *superset-env
@@ -84,9 +88,13 @@ services:
       context: ./superset
       args:
         SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     container_name: octopus-superset-mcp
     environment:
       <<: *superset-env
+      FASTMCP_TRANSPORT: streamable-http
+      FASTMCP_HOST: 0.0.0.0
+      FASTMCP_PORT: "5008"
     ports:
       - "${SUPERSET_MCP_PORT:-5008}:5008"
     volumes:
@@ -94,8 +102,12 @@ services:
     depends_on:
       superset-init:
         condition: service_completed_successfully
-    # Starts Superset 6.1+ built-in FastMCP server over Streamable HTTP
-    command: ["superset", "mcp", "run", "--host", "0.0.0.0", "--port", "5008"]
+    entrypoint: ["/app/.venv/bin/superset", "mcp", "run", "--host", "0.0.0.0", "--port", "5008"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1', 5008), 2); s.close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   octopus-db:
