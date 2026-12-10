@@ -1,0 +1,76 @@
+version: 2
+
+sources:
+  - name: wms_raw
+    schema: ods_wms
+    description: WMS 仓储管理系统原始同步库
+    tables:
+      - name: ods_wms_inventory
+        description: 仓库原始库存流水快照表
+        freshness:
+          warn_after: {count: 12, period: hour}
+          error_after: {count: 24, period: hour}
+        columns:
+          - name: warehouse_code
+            description: 仓库编码
+          - name: product_code
+            description: 商品SKU编码
+          - name: qty
+            description: 原始库存件数
+
+models:
+  - name: dwd_warehouse_product_inventory_di
+    description: 仓库商品日粒度库存明细表
+    meta:
+      domain: warehouse
+    tags: ["daily", "inventory"]
+    columns:
+      - name: stat_dt
+        description: 统计日期
+        data_tests: [not_null]
+      - name: warehouse_code
+        description: 仓库编码
+        data_tests: [not_null]
+      - name: product_code
+        description: 商品SKU编码
+        data_tests: [not_null]
+      - name: inventory_qty
+        description: 当日结存库存数量
+      - name: inventory_amount
+        description: 当日结存库存成本金额（元）
+
+  - name: dws_warehouse_product_turnover_days_rolling30d_di
+    description: 仓库商品近30天滚动周转天数汇总宽表
+    meta:
+      domain: warehouse
+    tags: ["core_kpi", "turnover"]
+    columns:
+      - name: record_id
+        description: 汇总主键ID
+        data_tests: [unique, not_null]
+      - name: stat_dt
+        description: 统计日期
+        data_tests: [not_null]
+      - name: warehouse_code
+        description: 仓库编码
+      - name: product_code
+        description: 商品SKU编码
+      - name: turnover_days
+        description: 近30天库存周转天数
+      - name: inventory_amount
+        description: 近30天平均库存金额（元）
+
+  - name: ads_warehouse_inventory_dashboard
+    description: 仓储库存分析看板应用宽表（直接供BI看板查询）
+    meta:
+      domain: warehouse
+    tags: ["bi_ready"]
+    columns:
+      - name: stat_dt
+        description: 统计日期
+      - name: warehouse_code
+        description: 仓库编码
+      - name: avg_turnover_days
+        description: 仓库平均库存周转天数
+      - name: total_inventory_amount
+        description: 仓库库存总金额（元）

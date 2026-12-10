@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/catalog/v1.json",
+    "dbt_version": "1.9.1"
+  },
+  "nodes": {
+    "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di": {
+      "unique_id": "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di",
+      "metadata": {
+        "type": "table",
+        "database": "",
+        "schema": "warehouse",
+        "name": "dws_warehouse_product_turnover_days_rolling30d_di"
+      },
+      "columns": {
+        "record_id": {"name": "record_id", "type": "String", "index": 1, "comment": ""},
+        "stat_dt": {"name": "stat_dt", "type": "Date", "index": 2, "comment": ""},
+        "warehouse_code": {"name": "warehouse_code", "type": "LowCardinality(String)", "index": 3, "comment": ""},
+        "product_code": {"name": "product_code", "type": "String", "index": 4, "comment": ""},
+        "turnover_days": {"name": "turnover_days", "type": "Float64", "index": 5, "comment": ""},
+        "inventory_amount": {"name": "inventory_amount", "type": "Decimal(18, 2)", "index": 6, "comment": ""},
+        "etl_updated_at": {"name": "etl_updated_at", "type": "DateTime", "index": 7, "comment": ""}
+      },
+      "stats": {
+        "rows": {"id": "rows", "label": "Rows", "value": 128450}
+      }
+    }
+  },
+  "sources": {},
+  "errors": null
+}

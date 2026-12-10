@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json",
+    "dbt_version": "1.9.1"
+  },
+  "elapsed_time": 12.4,
+  "results": [
+    {
+      "unique_id": "model.enterprise_dw.dwd_warehouse_product_inventory_di",
+      "status": "success",
+      "execution_time": 4.2
+    },
+    {
+      "unique_id": "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di",
+      "status": "success",
+      "execution_time": 5.1
+    },
+    {
+      "unique_id": "model.enterprise_dw.ads_warehouse_inventory_dashboard",
+      "status": "success",
+      "execution_time": 1.8
+    }
+  ]
+}

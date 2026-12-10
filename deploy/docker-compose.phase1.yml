@@ -1,0 +1,21 @@
+services:
+  octopus-db:
+    image: postgres:16-alpine
+    container_name: octopus-db
+    environment:
+      POSTGRES_USER: octopus
+      POSTGRES_PASSWORD: octopus
+      POSTGRES_DB: octopus
+    ports:
+      - "5433:5432"
+    volumes:
+      - octopus_pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U octopus -d octopus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  octopus_pgdata:

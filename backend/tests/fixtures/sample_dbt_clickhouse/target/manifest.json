@@ -1,0 +1,116 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+    "dbt_version": "1.9.1",
+    "project_name": "enterprise_dw",
+    "adapter_type": "clickhouse"
+  },
+  "nodes": {
+    "model.enterprise_dw.dwd_warehouse_product_inventory_di": {
+      "unique_id": "model.enterprise_dw.dwd_warehouse_product_inventory_di",
+      "resource_type": "model",
+      "name": "dwd_warehouse_product_inventory_di",
+      "database": "",
+      "schema": "warehouse_dwd",
+      "alias": "dwd_warehouse_product_inventory_di",
+      "original_file_path": "models/warehouse/dwd_warehouse_product_inventory_di.sql",
+      "description": "仓库商品日粒度库存明细表",
+      "config": {"materialized": "incremental", "tags": ["daily"]},
+      "tags": ["inventory"],
+      "meta": {"domain": "warehouse"},
+      "columns": {
+        "stat_dt": {"name": "stat_dt", "description": "统计日期", "data_type": "String"},
+        "warehouse_code": {"name": "warehouse_code", "description": "仓库编码"},
+        "product_code": {"name": "product_code", "description": "商品SKU编码"},
+        "inventory_qty": {"name": "inventory_qty", "description": "当日结存库存数量"},
+        "inventory_amount": {"name": "inventory_amount", "description": "当日结存库存成本金额（元）"}
+      },
+      "depends_on": {"nodes": ["source.enterprise_dw.wms_raw.ods_wms_inventory"]}
+    },
+    "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di": {
+      "unique_id": "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di",
+      "resource_type": "model",
+      "name": "dws_warehouse_product_turnover_days_rolling30d_di",
+      "database": "",
+      "schema": "warehouse",
+      "alias": "dws_warehouse_product_turnover_days_rolling30d_di",
+      "original_file_path": "models/warehouse/dws_warehouse_product_turnover_days_rolling30d_di.sql",
+      "description": "仓库商品近30天滚动周转天数（旧版描述）",
+      "config": {"materialized": "table", "tags": ["core_kpi"]},
+      "tags": ["turnover"],
+      "meta": {"domain": "warehouse"},
+      "columns": {
+        "record_id": {"name": "record_id", "description": "汇总主键ID"},
+        "stat_dt": {"name": "stat_dt", "description": "统计日期"},
+        "warehouse_code": {"name": "warehouse_code", "description": "仓库编码"},
+        "product_code": {"name": "product_code", "description": "商品SKU编码"},
+        "turnover_days": {"name": "turnover_days", "description": "近30天库存周转天数", "data_type": "Float32"},
+        "inventory_amount": {"name": "inventory_amount", "description": "近30天平均库存金额（元）"}
+      },
+      "depends_on": {"nodes": ["model.enterprise_dw.dwd_warehouse_product_inventory_di"]}
+    },
+    "model.enterprise_dw.ads_warehouse_inventory_dashboard": {
+      "unique_id": "model.enterprise_dw.ads_warehouse_inventory_dashboard",
+      "resource_type": "model",
+      "name": "ads_warehouse_inventory_dashboard",
+      "database": "",
+      "schema": "warehouse_ads",
+      "alias": "ads_warehouse_inventory_dashboard",
+      "original_file_path": "models/warehouse/ads_warehouse_inventory_dashboard.sql",
+      "description": "仓储库存分析看板应用宽表（直接供BI看板查询）",
+      "config": {"materialized": "table"},
+      "tags": ["bi_ready"],
+      "meta": {"domain": "warehouse"},
+      "columns": {
+        "stat_dt": {"name": "stat_dt", "description": "统计日期"},
+        "warehouse_code": {"name": "warehouse_code", "description": "仓库编码"},
+        "avg_turnover_days": {"name": "avg_turnover_days", "description": "仓库平均库存周转天数"},
+        "total_inventory_amount": {"name": "total_inventory_amount", "description": "仓库库存总金额（元）"}
+      },
+      "depends_on": {"nodes": ["model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di"]}
+    },
+    "test.enterprise_dw.unique_dws_record_id": {
+      "unique_id": "test.enterprise_dw.unique_dws_record_id",
+      "resource_type": "test",
+      "name": "unique_dws_record_id",
+      "column_name": "record_id",
+      "attached_node": "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di",
+      "test_metadata": {"name": "unique"}
+    },
+    "test.enterprise_dw.not_null_dws_record_id": {
+      "unique_id": "test.enterprise_dw.not_null_dws_record_id",
+      "resource_type": "test",
+      "name": "not_null_dws_record_id",
+      "column_name": "record_id",
+      "attached_node": "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di",
+      "test_metadata": {"name": "not_null"}
+    }
+  },
+  "sources": {
+    "source.enterprise_dw.wms_raw.ods_wms_inventory": {
+      "unique_id": "source.enterprise_dw.wms_raw.ods_wms_inventory",
+      "source_name": "wms_raw",
+      "name": "ods_wms_inventory",
+      "identifier": "ods_wms_inventory",
+      "database": "",
+      "schema": "ods_wms",
+      "description": "仓库原始库存流水快照表",
+      "freshness": {"warn_after": {"count": 12, "period": "hour"}},
+      "columns": {
+        "warehouse_code": {"name": "warehouse_code", "description": "仓库编码"}
+      }
+    }
+  },
+  "parent_map": {
+    "model.enterprise_dw.dwd_warehouse_product_inventory_di": [
+      "source.enterprise_dw.wms_raw.ods_wms_inventory"
+    ],
+    "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di": [
+      "model.enterprise_dw.dwd_warehouse_product_inventory_di"
+    ],
+    "model.enterprise_dw.ads_warehouse_inventory_dashboard": [
+      "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di"
+    ]
+  },
+  "child_map": {}
+}
