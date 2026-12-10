@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
+from app.governance.router import router as governance_router
 from app.mcp_server.server import BearerTokenMcpMiddleware, create_dbt_mcp_server
 from app.mcp_server.token_router import router as mcp_token_router
 from app.metadata_catalog.router import router as dbt_router
@@ -44,6 +45,7 @@ def create_app(
     )
     app.include_router(dbt_router)
     app.include_router(superset_router)
+    app.include_router(governance_router)
     app.include_router(mcp_token_router)
 
     # Mount remote Streamable HTTP dbt MCP Server with per-user Bearer auth
@@ -51,7 +53,7 @@ def create_app(
 
     @app.get("/api/v1/health", tags=["system"])
     def health():
-        return {"status": "ok", "service": "octopus-backend", "version": "0.2.0"}
+        return {"status": "ok", "service": "octopus-backend", "version": "0.3.0"}
 
     return app
 

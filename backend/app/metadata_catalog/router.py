@@ -1,10 +1,16 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import SecurityValidationError
+from app.dbt_connector.git_sync import (
+    clone_and_scan_git_dbt_repo,
+    decrypt_git_config,
+    encrypt_git_config,
+)
 from app.dbt_connector.ingestor import collect_uploaded_files, ingest_dbt_files
 from app.dbt_connector.local_scanner import scan_local_dbt_directory
 from app.metadata_catalog import service
@@ -110,6 +116,111 @@ def sync_local_directory(
         project,
         files,
         trigger_type="local_scan",
+        git_commit_hash=commit_hash,
+        actor=actor,
+    )
+    return SnapshotSummaryOut.model_validate(snapshot)
+
+
+class GitConfigIn(BaseModel):
+    repo_url: str = Field(min_length=1, max_length=1024)
+    branch: str = Field(default="main", max_length=128)
+    subdir: str = Field(default="", max_length=512)
+    token: str = Field(default="", max_length=512)
+    actor: str = "admin"
+
+
+class GitSyncIn(BaseModel):
+    repo_url: str | None = None
+    branch: str | None = None
+    subdir: str | None = None
+    token: str | None = None
+    actor: str = "admin"
+
+
+@router.put("/projects/{project_id}/git-config", response_model=ProjectOut)
+def save_git_config(
+    project_id: int,
+    payload: GitConfigIn,
+    db: Session = Depends(get_db),
+):
+    project = _get_project_or_404(db, project_id)
+    settings = get_settings()
+    try:
+        encrypted = encrypt_git_config(
+            repo_url=payload.repo_url,
+            branch=payload.branch,
+            subdir=payload.subdir,
+            token=payload.token,
+            encryption_key=settings.encryption_key,
+        )
+    except SecurityValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    project.connector_type = "git"
+    project.connector_config_encrypted = encrypted
+    db.commit()
+    db.refresh(project)
+    snap = db.get(DbtSnapshot, project.active_snapshot_id) if project.active_snapshot_id else None
+    item = ProjectOut.model_validate(project)
+    item.active_snapshot = SnapshotSummaryOut.model_validate(snap) if snap else None
+    return item
+
+
+@router.post(
+    "/projects/{project_id}/sync/git",
+    response_model=SnapshotSummaryOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def sync_git_repository(
+    project_id: int,
+    payload: GitSyncIn | None = None,
+    db: Session = Depends(get_db),
+):
+    project = _get_project_or_404(db, project_id)
+    settings = get_settings()
+
+    repo_url = payload.repo_url if payload and payload.repo_url else ""
+    branch = payload.branch if payload and payload.branch else "main"
+    subdir = payload.subdir if payload and payload.subdir else ""
+    token = payload.token if payload and payload.token else ""
+    actor = payload.actor if payload else "admin"
+
+    if not repo_url:
+        if not project.connector_config_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "No Git config saved for this project; pass repo_url or save git-config first."
+                ),
+            )
+        try:
+            stored = decrypt_git_config(project.connector_config_encrypted, settings.encryption_key)
+        except SecurityValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        repo_url = stored["repo_url"]
+        branch = stored["branch"]
+        subdir = stored["subdir"]
+        token = stored["token"]
+
+    try:
+        files, commit_hash = clone_and_scan_git_dbt_repo(
+            repo_url=repo_url,
+            branch=branch,
+            subdir=subdir,
+            token=token,
+            max_total_bytes=settings.max_upload_bytes,
+            max_files=settings.max_zip_files,
+            max_yaml_bytes=settings.max_single_yaml_bytes,
+        )
+    except SecurityValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    snapshot = ingest_dbt_files(
+        db,
+        project,
+        files,
+        trigger_type="git_sync",
         git_commit_hash=commit_hash,
         actor=actor,
     )

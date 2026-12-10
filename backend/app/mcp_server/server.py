@@ -8,11 +8,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 
+from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.governance import service as governance_service
 from app.mcp_server.sanitizer import wrap_mcp_response
 from app.mcp_server.token_router import hash_mcp_token
 from app.metadata_catalog import service as catalog_service
-from app.models.entities import AuditLog, DatasetMapping, DbtProject, UserMcpToken
+from app.models.entities import (
+    AuditLog,
+    DashboardGovernance,
+    DashboardModelRef,
+    DatasetMapping,
+    DbtProject,
+    UserMcpToken,
+)
+from app.superset_bridge.client import SupersetClient, SupersetClientError
 
 current_mcp_actor: ContextVar[str] = ContextVar("current_mcp_actor", default="anonymous")
 
@@ -227,6 +237,73 @@ def create_dbt_mcp_server(session_factory: Callable[[], Session] = SessionLocal)
                     "superset_database_id": mapping.superset_database_id,
                     "superset_dataset_id": mapping.superset_dataset_id,
                     "superset_table_name": mapping.superset_table_name,
+                }
+            )
+
+    @mcp.tool()
+    def run_prepublish_check(
+        dashboard_id: int,
+        superset_token: str | None = None,
+        superset_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Inspect governance readiness & dbt drift for a Superset dashboard.
+
+        When the caller supplies their personal `superset_token`, runs the full live
+        6-point Pre-publish Check against Superset; otherwise returns stored governance
+        state, drift alerts, and bound dbt model lineage.
+        """
+        with session_factory() as db:
+            actor = current_mcp_actor.get()
+            if superset_token and superset_token.strip():
+                settings = get_settings()
+                try:
+                    client = SupersetClient(
+                        base_url=(superset_url or settings.superset_base_url).strip(),
+                        bearer_token=superset_token.strip(),
+                    )
+                    report = governance_service.run_prepublish_check(
+                        db, dashboard_id, client, actor=actor
+                    )
+                    report.pop("_dashboard_bundle", None)
+                except SupersetClientError as exc:
+                    return wrap_mcp_response({"error": str(exc), "dashboard_id": dashboard_id})
+                _record_tool_audit(
+                    db, "run_prepublish_check", {"dashboard_id": dashboard_id, "mode": "live"}
+                )
+                return wrap_mcp_response(report)
+
+            gov = db.scalars(
+                select(DashboardGovernance).where(
+                    DashboardGovernance.superset_dashboard_id == dashboard_id
+                )
+            ).first()
+            refs = list(
+                db.scalars(
+                    select(DashboardModelRef).where(
+                        DashboardModelRef.superset_dashboard_id == dashboard_id
+                    )
+                ).all()
+            )
+            _record_tool_audit(
+                db, "run_prepublish_check", {"dashboard_id": dashboard_id, "mode": "cached"}
+            )
+            return wrap_mcp_response(
+                {
+                    "dashboard_id": dashboard_id,
+                    "mode": "stored_governance_summary",
+                    "state": gov.state if gov else "untracked",
+                    "drift_status": gov.drift_status if gov else "unknown",
+                    "drift_details": gov.drift_details_json if gov else [],
+                    "model_refs": [
+                        {
+                            "chart_id": r.superset_chart_id,
+                            "dataset_id": r.superset_dataset_id,
+                            "model_unique_id": r.model_unique_id,
+                            "ref_type": r.ref_type,
+                            "note": r.note,
+                        }
+                        for r in refs
+                    ],
                 }
             )
 

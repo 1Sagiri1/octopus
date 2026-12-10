@@ -231,3 +231,64 @@ class SupersetClient:
             "updated_columns": updated_columns,
             "skipped_locked_columns": skipped_locked,
         }
+
+    def list_dashboards(self) -> list[dict[str, Any]]:
+        dashboards: list[dict[str, Any]] = []
+        page = 0
+        page_size = 100
+        while True:
+            payload = self._request(
+                "GET",
+                "/api/v1/dashboard/",
+                params={"q": json.dumps({"page": page, "page_size": page_size})},
+            )
+            rows = payload.get("result") or []
+            dashboards.extend(rows)
+            total = int(payload.get("count") or len(dashboards))
+            if not rows or (page + 1) * page_size >= total:
+                break
+            page += 1
+        return dashboards
+
+    def get_dashboard(self, dashboard_id: int) -> dict[str, Any]:
+        payload = self._request("GET", f"/api/v1/dashboard/{dashboard_id}")
+        return payload.get("result") or payload
+
+    def get_dashboard_charts(self, dashboard_id: int) -> list[dict[str, Any]]:
+        payload = self._request("GET", f"/api/v1/dashboard/{dashboard_id}/charts")
+        return list(payload.get("result") or [])
+
+    def update_dashboard(self, dashboard_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        return self._request("PUT", f"/api/v1/dashboard/{dashboard_id}", json_body=body)
+
+    def get_chart(self, chart_id: int) -> dict[str, Any]:
+        payload = self._request("GET", f"/api/v1/chart/{chart_id}")
+        return payload.get("result") or payload
+
+    def update_chart(self, chart_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        return self._request("PUT", f"/api/v1/chart/{chart_id}", json_body=body)
+
+    def probe_dataset_query(
+        self, dataset_id: int, columns: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Execute a lightweight live 1-row query via Superset /api/v1/chart/data."""
+        query_obj: dict[str, Any] = {"row_limit": 1}
+        if columns:
+            query_obj["columns"] = columns[:10]
+        payload = self._request(
+            "POST",
+            "/api/v1/chart/data",
+            json_body={
+                "datasource": {"id": dataset_id, "type": "table"},
+                "queries": [query_obj],
+                "result_format": "json",
+                "result_type": "full",
+            },
+        )
+        results = payload.get("result") or []
+        first = results[0] if results else {}
+        return {
+            "ok": True,
+            "rowcount": int(first.get("rowcount") or 0),
+            "status": first.get("status", "success"),
+        }

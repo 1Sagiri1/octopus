@@ -249,4 +249,10 @@ def ingest_dbt_files(
     )
     db.commit()
     db.refresh(snapshot)
+
+    if status == "ready":
+        from app.governance.service import detect_drift_across_published_dashboards
+
+        detect_drift_across_published_dashboards(db, actor=actor)
+
     return snapshot

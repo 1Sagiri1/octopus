@@ -30,6 +30,7 @@ import {
 import type { UploadFile } from 'antd';
 import {
   ApartmentOutlined,
+  AuditOutlined,
   CloudUploadOutlined,
   DatabaseOutlined,
   DeleteOutlined,
@@ -38,6 +39,7 @@ import {
   LinkOutlined,
   PlusOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
   SyncOutlined,
@@ -52,6 +54,8 @@ import {
   type ModelSummary,
   type SnapshotSummary,
 } from './api/dbt';
+import { AuditLogPanel } from './components/AuditLogPanel';
+import { GovernancePanel } from './components/GovernancePanel';
 import { LineageView } from './components/LineageView';
 import { McpAccessPanel } from './components/McpAccessPanel';
 import { SupersetMappingPanel } from './components/SupersetMappingPanel';
@@ -353,7 +357,7 @@ export function App() {
               Octopus
             </Title>
             <Tag color="geekblue" style={{ borderRadius: 999 }}>
-              Phase 2 · MySQL dbt &amp; Superset MCP
+              Phase 3 · MySQL dbt + Superset 治理工作台
             </Tag>
           </Space>
 
@@ -747,6 +751,15 @@ export function App() {
                   ),
                 },
                 {
+                  key: 'governance',
+                  label: (
+                    <span>
+                      <SafetyCertificateOutlined /> 看板发布治理
+                    </span>
+                  ),
+                  children: <GovernancePanel />,
+                },
+                {
                   key: 'mcp',
                   label: (
                     <span>
@@ -754,6 +767,15 @@ export function App() {
                     </span>
                   ),
                   children: <McpAccessPanel />,
+                },
+                {
+                  key: 'audit',
+                  label: (
+                    <span>
+                      <AuditOutlined /> 审计日志
+                    </span>
+                  ),
+                  children: <AuditLogPanel />,
                 },
                 {
                   key: 'rules',
