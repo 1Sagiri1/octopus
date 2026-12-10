@@ -1,25 +1,38 @@
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import Base, engine
+from app.core.database import Base, SessionLocal, engine
+from app.mcp_server.server import BearerTokenMcpMiddleware, create_dbt_mcp_server
+from app.mcp_server.token_router import router as mcp_token_router
 from app.metadata_catalog.router import router as dbt_router
 from app.models import entities  # noqa: F401
+from app.superset_bridge.router import router as superset_router
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    yield
-
-
-def create_app() -> FastAPI:
+def create_app(
+    *,
+    session_factory: Callable[[], Session] = SessionLocal,
+    init_db: bool = True,
+) -> FastAPI:
     settings = get_settings()
+    mcp_server = create_dbt_mcp_server(session_factory=session_factory)
+    mcp_http_app = mcp_server.http_app(path="/")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if init_db:
+            Base.metadata.create_all(bind=engine)
+        async with mcp_http_app.lifespan(app):
+            yield
+
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -30,10 +43,15 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(dbt_router)
+    app.include_router(superset_router)
+    app.include_router(mcp_token_router)
+
+    # Mount remote Streamable HTTP dbt MCP Server with per-user Bearer auth
+    app.mount("/mcp", BearerTokenMcpMiddleware(mcp_http_app, session_factory=session_factory))
 
     @app.get("/api/v1/health", tags=["system"])
     def health():
-        return {"status": "ok", "service": "octopus-backend"}
+        return {"status": "ok", "service": "octopus-backend", "version": "0.2.0"}
 
     return app
 

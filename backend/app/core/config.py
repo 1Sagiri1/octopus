@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     encryption_key: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     allowed_local_roots: str = ""
+    superset_base_url: str = "http://localhost:8088"
+    superset_mcp_url: str = "http://localhost:5008/mcp"
+    public_base_url: str = "http://localhost:8000"
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MiB
     max_zip_files: int = 2000
     max_single_yaml_bytes: int = 5 * 1024 * 1024  # 5 MiB

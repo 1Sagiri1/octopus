@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.database import Base, get_db
 from app.main import create_app
 
-FIXTURE_DIR = Path(__file__).parent / "fixtures" / "sample_dbt_clickhouse"
+FIXTURE_DIR = Path(__file__).parent / "fixtures" / "sample_dbt_mysql"
 
 
 def _build_fixture_zip(*, include_manifest: bool = True) -> bytes:
@@ -58,9 +58,9 @@ def test_full_dbt_zip_ingestion_merge_precedence_lineage_and_search(client: Test
     resp = client.post(
         "/api/v1/dbt/projects",
         json={
-            "name": "enterprise-clickhouse-dw",
-            "description": "公司核心 ClickHouse 数仓",
-            "adapter_type": "clickhouse",
+            "name": "enterprise-mysql-dw",
+            "description": "公司核心 MySQL 数仓",
+            "adapter_type": "mysql",
             "superset_database_id": 1,
         },
     )
@@ -105,14 +105,14 @@ def test_full_dbt_zip_ingestion_merge_precedence_lineage_and_search(client: Test
     detail = client.get(f"/api/v1/dbt/projects/{pid}/models/{dws_uid}").json()
     # YAML updated Chinese description wins over stale manifest text
     assert detail["description"] == "仓库商品近30天滚动周转天数汇总宽表"
-    # ClickHouse 2-level normalized relation_fqn
+    # MySQL 2-level normalized relation_fqn
     assert detail["relation_fqn"] == "warehouse.dws_warehouse_product_turnover_days_rolling30d_di"
     assert detail["last_run_status"] == "success"
 
     cols = {c["name"]: c for c in detail["columns"]}
-    # Catalog wins on physical type (Float64 overrides manifest Float32)
-    assert cols["turnover_days"]["data_type"] == "Float64"
-    assert cols["warehouse_code"]["data_type"] == "LowCardinality(String)"
+    # Catalog wins on physical type (decimal(10, 2) overrides manifest float)
+    assert cols["turnover_days"]["data_type"] == "decimal(10, 2)"
+    assert cols["warehouse_code"]["data_type"] == "varchar(32)"
     # Catalog adds undocumented warehouse column
     assert "etl_updated_at" in cols
     assert cols["etl_updated_at"]["source_origin"] == "catalog"
@@ -167,7 +167,7 @@ def test_full_dbt_zip_ingestion_merge_precedence_lineage_and_search(client: Test
 def test_yaml_and_sql_heuristic_fallback_without_manifest(client: TestClient):
     pid = client.post(
         "/api/v1/dbt/projects",
-        json={"name": "yaml-only-dw", "adapter_type": "clickhouse"},
+        json={"name": "yaml-only-dw", "adapter_type": "mysql"},
     ).json()["id"]
 
     zip_bytes = _build_fixture_zip(include_manifest=False)
@@ -193,7 +193,7 @@ def test_yaml_and_sql_heuristic_fallback_without_manifest(client: TestClient):
 def test_security_zip_slip_and_disallowed_extension_blocked(client: TestClient):
     pid = client.post(
         "/api/v1/dbt/projects",
-        json={"name": "security-test-dw", "adapter_type": "clickhouse"},
+        json={"name": "security-test-dw", "adapter_type": "mysql"},
     ).json()["id"]
 
     # Zip-Slip path traversal must be blocked with 400
@@ -229,7 +229,7 @@ def test_local_directory_scan_sync_and_security_boundaries(
         "/api/v1/dbt/projects",
         json={
             "name": "local-ro-dw",
-            "adapter_type": "clickhouse",
+            "adapter_type": "mysql",
             "connector_type": "local_ro",
             "local_path": str(FIXTURE_DIR),
         },

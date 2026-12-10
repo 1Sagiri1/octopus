@@ -1,5 +1,5 @@
 name: enterprise_dw
 version: '1.0.0'
 config-version: 2
-profile: enterprise_clickhouse
+profile: enterprise_mysql
 model-paths: ["models"]

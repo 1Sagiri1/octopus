@@ -1,0 +1,140 @@
+x-superset-env: &superset-env
+  SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-replace-me-with-strong-random-secret-key}
+  SUPERSET_DATABASE_URI: postgresql+psycopg2://superset:superset@superset-db:5432/superset
+  REDIS_HOST: superset-redis
+  REDIS_PORT: 6379
+  SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+  SUPERSET_MCP_AUTH_ENABLED: ${SUPERSET_MCP_AUTH_ENABLED:-true}
+  SUPERSET_MCP_JWT_SECRET: ${SUPERSET_MCP_JWT_SECRET:-replace-me-with-strong-random-mcp-jwt-secret}
+
+services:
+  superset-db:
+    image: postgres:16-alpine
+    container_name: octopus-superset-db
+    environment:
+      POSTGRES_USER: superset
+      POSTGRES_PASSWORD: superset
+      POSTGRES_DB: superset
+    volumes:
+      - superset_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superset -d superset"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  superset-redis:
+    image: redis:7-alpine
+    container_name: octopus-superset-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  superset-init:
+    build:
+      context: ./superset
+      args:
+        SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+    container_name: octopus-superset-init
+    environment:
+      <<: *superset-env
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    depends_on:
+      superset-db:
+        condition: service_healthy
+      superset-redis:
+        condition: service_healthy
+    command: >
+      /bin/sh -c "
+        superset db upgrade &&
+        superset fab create-admin
+          --username $$SUPERSET_ADMIN_USER
+          --firstname Superset
+          --lastname Admin
+          --email $$SUPERSET_ADMIN_EMAIL
+          --password $$SUPERSET_ADMIN_PASSWORD || true &&
+        superset init
+      "
+
+  superset-app:
+    build:
+      context: ./superset
+      args:
+        SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+    container_name: octopus-superset-app
+    environment:
+      <<: *superset-env
+    ports:
+      - "${SUPERSET_PORT:-8088}:8088"
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  superset-mcp:
+    build:
+      context: ./superset
+      args:
+        SUPERSET_IMAGE: ${SUPERSET_IMAGE:-apache/superset:latest}
+    container_name: octopus-superset-mcp
+    environment:
+      <<: *superset-env
+    ports:
+      - "${SUPERSET_MCP_PORT:-5008}:5008"
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    # Starts Superset 6.1+ built-in FastMCP server over Streamable HTTP
+    command: ["superset", "mcp", "run", "--host", "0.0.0.0", "--port", "5008"]
+    restart: unless-stopped
+
+  octopus-db:
+    image: postgres:16-alpine
+    container_name: octopus-metadata-db
+    environment:
+      POSTGRES_USER: octopus
+      POSTGRES_PASSWORD: octopus
+      POSTGRES_DB: octopus
+    ports:
+      - "5433:5432"
+    volumes:
+      - octopus_pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U octopus -d octopus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional local demo MySQL 8.4 warehouse:
+  # docker compose -f deploy/docker-compose.yml --profile demo-mysql up -d
+  demo-mysql:
+    image: mysql:8.4
+    profiles: ["demo-mysql"]
+    container_name: octopus-demo-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DEMO_MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: warehouse
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./mysql-demo/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  superset_pgdata:
+  octopus_pgdata:

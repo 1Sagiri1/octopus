@@ -24,7 +24,7 @@
 
 | 需求模块 | 具体能力 | Superset 6.1+ 原生支持 | 复用策略 | 需自研 / 扩展补齐 |
 | --- | --- | --- | --- | --- |
-| **数据源与 SQL** | MySQL / PostgreSQL / ClickHouse 连接、SQL Lab、查询超时与行数限制 | **原生完整支持**（ClickHouse 使用官方 `clickhouse-connect` 驱动） | **直接复用** | 仅补充只读账号规范校验与发布前 SQL 探活 |
+| **数据源与 SQL** | MySQL / PostgreSQL 连接、SQL Lab、查询超时与行数限制 | **原生完整支持**（MySQL 使用 `pymysql` 驱动） | **直接复用** | 仅补充只读账号规范校验与发布前 SQL 探活 |
 | **Dataset 管理** | Physical Dataset、Virtual Dataset、字段类型、计算列与指标 | **原生完整支持** | **直接复用** | 自研 dbt `Data Model` 与 `Physical Dataset` 1:1 映射、**Ad-hoc Dataset** SQL 血缘解析与非标准口径标记、受控中文描述回写 |
 | **图表可视化** | 折线/柱状/堆叠/面积/饼/环形/散点/双 Y 轴/漏斗/指标卡/表格/热力图 | **原生 ECharts Plugins 覆盖全部 12 类** | **直接复用** | 严禁 AI 生成任意 JS；仅通过 Superset 原生图表类型与 `form_data` 参数创建 |
 | **人工可视化编辑** | Explore 改图、Dashboard 拖拽网格布局、原生筛选器（Native Filters） | **原生完整支持** | **直接复用** | 不重复造图表与画布编辑器；保证 AI 增量更新前读取 Superset 最新配置 |
@@ -153,7 +153,7 @@ erDiagram
 ### 6.2 关键表结构要点（PostgreSQL）
 
 1. **`dbt_projects`**：项目配置
-   - `id`, `name`, `adapter_type`（`clickhouse` / `mysql` / `postgres`）, `superset_database_id`（绑定的目标 Superset 数据库连接 ID）, `connector_type`（`git` / `upload` / `local_ro`）, `connector_config_encrypted`（Fernet/KMS 加密的 Git URL/分支/子目录/只读 Token）, `active_snapshot_id`, `sync_cron`, `created_at`
+   - `id`, `name`, `adapter_type`（`mysql` / `postgres`）, `superset_database_id`（绑定的目标 Superset 数据库连接 ID）, `connector_type`（`git` / `upload` / `local_ro`）, `connector_config_encrypted`（Fernet/KMS 加密的 Git URL/分支/子目录/只读 Token）, `active_snapshot_id`, `sync_cron`, `created_at`
 2. **`dbt_snapshots`**：不可变元数据快照（**Metadata Snapshot**）
    - `id`, `project_id`, `trigger_type`（`manual_upload` / `ci_push` / `git_sync`）, `git_commit_hash`, `dbt_version`, `manifest_schema_version`, `has_manifest`, `has_catalog`, `has_run_results`, `status`（`parsing` / `ready` / `failed`）, `stats_json`（模型数、字段数、各分层计数、文档覆盖率）, `parse_errors_json`, `created_by`, `created_at`
 3. **`dbt_layer_rules`** / **`dbt_domain_rules`**：可配置分层与业务主题规则链
@@ -174,12 +174,11 @@ erDiagram
 
 ## 7. dbt `Data Model` 与 Superset Dataset 的映射方案
 
-### 7.1 方言归一化规则（重点解决 ClickHouse vs PostgreSQL 差异）
+### 7.1 方言归一化规则（重点解决 MySQL vs PostgreSQL 差异）
 
 | 数据库方言 | dbt `manifest.json` 坐标 | Superset Dataset 坐标 | 归一化匹配键 (`relation_fqn`) |
 | --- | --- | --- | --- |
-| **ClickHouse** (`dbt-clickhouse` + `clickhouse-connect`) | `database`: 空或默认上下文；`schema`: **ClickHouse 数据库名**；`alias`: 表名 | `database_id`: 对应 CH 连接；`schema`: **ClickHouse 数据库名**；`table_name`: 表名 | `lower(schema) + "." + lower(alias)` |
-| **MySQL** | `schema`: MySQL 数据库名；`alias`: 表名 | `database_id`: 对应 MySQL 连接；`schema`: MySQL 数据库名；`table_name`: 表名 | `lower(schema) + "." + lower(alias)` |
+| **MySQL** (`dbt-mysql` + `pymysql`) | `schema`: **MySQL 数据库名**；`alias`: 表名 | `database_id`: 对应 MySQL 连接；`schema`: **MySQL 数据库名**；`table_name`: 表名 | `lower(schema) + "." + lower(alias)` |
 | **PostgreSQL** | `database`: DB 名；`schema`: Schema 名；`alias`: 表名 | `database_id`: 对应 PG 连接；`schema`: Schema 名；`table_name`: 表名 | `lower(schema) + "." + lower(alias)`（且校验 Superset 连接目标 DB 一致） |
 
 ### 7.2 映射状态机与歧义处理
@@ -282,7 +281,7 @@ flowchart TB
 
     subgraph Warehouse["企业只读数仓与 dbt 工程"]
         DbtRepo["dbt Git 仓库 / CI 产物 (只读)"]
-        DW[("ClickHouse / PostgreSQL / MySQL (只读账号)")]
+        DW[("MySQL / PostgreSQL (只读账号)")]
     end
 
     SA --> Console
@@ -321,7 +320,7 @@ flowchart TB
 
 | 服务 | 来源 | 职责 |
 | --- | --- | --- |
-| `superset-app` + `superset-worker` + `redis` | 官方 Apache Superset 6.1+ 镜像（附加 `clickhouse-connect`） | BI 引擎、SQL Lab、图表/看板编辑器、业务人员原生看板访问、REST API |
+| `superset-app` + `superset-worker` + `redis` | 官方 Apache Superset 6.1+ 镜像（预装 `pymysql`） | BI 引擎、SQL Lab、图表/看板编辑器、业务人员原生看板访问、REST API |
 | `superset-mcp` | 官方 Superset 6.1+ 镜像（`--profile mcp` 启动 FastMCP 服务） | 对外暴露 Superset 原生 MCP 端点 |
 | `superset-db` | PostgreSQL 16 | Superset 原生元数据库（严禁 Octopus 直接读写） |
 | `octopus-api` | 自研 Python 3.12 + FastAPI（含 APScheduler / 任务队列与 Streamable HTTP MCP 路由） | dbt 连接器、元数据目录、Superset 桥接、看板治理、dbt MCP Server |
@@ -360,7 +359,7 @@ Octopus/
 ├── deploy/
 │   ├── docker-compose.yml          # Superset 6.1+ (含 MCP profile) + Octopus 一体化编排
 │   ├── superset/
-│   │   ├── Dockerfile              # 基于官方镜像安装 clickhouse-connect
+│   │   ├── Dockerfile              # 基于官方镜像安装 pymysql
 │   │   └── superset_config.py      # RBAC、SQL 超时/行数限制、MCP JWT/Worker 配置
 │   └── .env.example                # 环境变量模板（严禁提交真实密钥）
 ├── backend/                        # Octopus Python 3.12 + FastAPI 模块化单体
@@ -400,9 +399,9 @@ Octopus/
 - 交付轻量前端：上传真实公司 dbt 产物 → 展示分层统计、模型列表、字段中文描述与上下游血缘图。
 - **验收**：真实 dbt 项目导入零报错，可准确检索中文描述并查看血缘。
 
-### Phase 2：Superset 6.1+ ClickHouse 联调 + 双 MCP AI 建看板闭环（第 3–4 周）
-- 通过 `deploy/docker-compose.yml` 拉起 **Superset 6.1+（含 `clickhouse-connect` 与 `--profile mcp`）**，配置只读 ClickHouse 连接与三套标准 RBAC 角色（Super Admin / BI Admin / Business Viewer）。
-- 实现 `superset_bridge`：ClickHouse 方言归一化自动匹配 `Data Model ↔ Physical Dataset`、待确认队列与一键受控回写中文描述。
+### Phase 2：Superset 6.1+ MySQL 联调 + 双 MCP AI 建看板闭环（第 3–4 周）
+- 通过 `deploy/docker-compose.yml` 拉起 **Superset 6.1+（含 `pymysql` 与原生 MCP）**，配置只读 MySQL 数仓连接与三套标准 RBAC 角色（Super Admin / BI Admin / Business Viewer）。
+- 实现 `superset_bridge`：MySQL 方言归一化自动匹配 `Data Model ↔ Physical Dataset`、待确认队列与一键受控回写中文描述。
 - 实现 `mcp_server`（Streamable HTTP + 个人 Bearer Token + 出站防注入脱敏），编写团队 **MCP Skill / Prompt 规范**。
 - **端到端验证**：BI 管理员在 MCP 客户端同时挂载 `Superset MCP` + `Octopus dbt MCP`，输入自然语言需求 → AI 检索 dbt DWS 模型 → 复用已映射 Dataset → 预览并创建 3–4 张 ECharts 图表 → 组合完整 Dashboard → 管理员在 Superset 原生编辑器拖拽微调 → 切换普通业务账号验证仅可见已发布授权看板、不可见 SQL Lab/编辑入口。
 
@@ -422,9 +421,9 @@ Octopus/
 | 风险项 | 影响等级 | 具体风险描述 | 提前验证动作与缓解方案（Phase 1/2 首周必测） |
 | --- | --- | --- | --- |
 | **1. Superset 6.1+ 镜像版本与 MCP 工具实测差异** | **高** | Superset MCP 处于快速迭代期，不同小版本（如 6.0 / 6.1 / 7.0rc）中物理 Dataset 创建、Native Filters、`update_dashboard` 参数格式可能存在差异 | Phase 2 第一步启动目标固定 Tag 镜像，用 `tools/list` 导出真实工具清单与 JSON Schema，验证后再锁定镜像版本；任何 MCP 缺失的写能力直接由 `superset_bridge` 调稳定 REST API 兜底 |
-| **2. Superset MCP 生产鉴权（Per-User API Key / JWT）实测** | **高** | 文档提及开发态 `MCP_DEV_USERNAME` 与生产 JWT/API Key；需验证 ClickHouse RLS 与 RBAC 在 `execute_sql`、`query_dataset`、`generate_chart` 下是否 100% 生效 | Phase 2 必做越权回归用例：分别用 BI Admin 与受限 Viewer 的 Token 调用 MCP，验证受限用户无法越权查未授权表、无法执行写操作 |
+| **2. Superset MCP 生产鉴权（Per-User API Key / JWT）实测** | **高** | 文档提及开发态 `MCP_DEV_USERNAME` 与生产 JWT/API Key；需验证 MySQL RLS 与 RBAC 在 `execute_sql`、`query_dataset`、`generate_chart` 下是否 100% 生效 | Phase 2 必做越权回归用例：分别用 BI Admin 与受限 Viewer 的 Token 调用 MCP，验证受限用户无法越权查未授权表、无法执行写操作 |
 | **3. 公司 dbt 工程是否产出 `manifest.json` / `catalog.json`** | **高** | 若仅同步 Git 源码而无 `manifest.json`，复杂 Jinja 宏与动态 `generate_schema_name` 将导致血缘和表名推断不准 | Phase 1 拿到公司一份真实 dbt 样例产物验证；推动在现有 dbt CI/调度脚本末尾增加一行 `curl` 推送 `target/manifest.json` + `catalog.json` |
-| **4. ClickHouse 2 级命名与多库连接映射歧义** | **中** | ClickHouse 无 Schema 层级，且单个 `clickhouse-connect` 连接可能跨多个 ClickHouse 数据库查询，易出现映射错配 | `dbt_projects` 显式绑定目标 `superset_database_id`；严格校验 `(superset_database_id, lower(schema), lower(alias))` 唯一性，有歧义一律进人工确认队列 |
+| **4. MySQL 2 级命名与多库连接映射歧义** | **中** | MySQL 无独立 Schema 层级，且单个 MySQL 只读连接可能跨多个数据库查询，易出现同名表映射错配 | `dbt_projects` 显式绑定目标 `superset_database_id`；严格校验 `(superset_database_id, lower(schema), lower(alias))` 唯一性，有歧义一律进人工确认队列 |
 | **5. Superset 原生 `published` 按钮被绕过** | **中** | BI Admin 若直接在 Superset UI 点发布，会跳过 Octopus 的 6 项发布前体检 | 通过 RBAC 收口或团队规范统一从 Octopus 发布；同时 `governance` 定时巡检 Superset `published` 字段，发现绕过发布的看板自动标黄告警 |
-| **6. Prompt Injection 与敏感明细泄露** | **中** | dbt YAML 描述直接进 AI 上下文，或 AI 调用 `execute_sql` 拉取敏感明细行发往公网 LLM | Octopus MCP 出站强制数据边界封装与凭证脱敏；在 ClickHouse 只读账号层屏蔽高敏列（PII）；团队 MCP Skill 规范禁止拉取大批量明细行，公网模型下仅允许统计聚合探查 |
+| **6. Prompt Injection 与敏感明细泄露** | **中** | dbt YAML 描述直接进 AI 上下文，或 AI 调用 `execute_sql` 拉取敏感明细行发往公网 LLM | Octopus MCP 出站强制数据边界封装与凭证脱敏；在 MySQL 只读账号层屏蔽高敏列（PII）；团队 MCP Skill 规范禁止拉取大批量明细行，公网模型下仅允许统计聚合探查 |
 | **7. Dashboard 回滚时的孤儿 Chart 或依赖变更** | **中** | 回滚到旧版 `Dashboard Release` 时，若底层 Dataset 已被删或 Chart ID 已删除，直接回写 `position_json` 会导致白屏 | 回滚前先执行预检（验证目标 Release 中的 Dataset 与 Chart 存在性），缺失 Chart 时提示是否重建或中止回滚，且回滚本身生成新 Release 便于二次恢复 |

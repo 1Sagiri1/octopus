@@ -1,35 +1,42 @@
 # Octopus — AI-Assisted Enterprise BI & dbt Metadata Governance Platform
 
-基于 **Apache Superset 6.1+** 与 **dbt** 的 **MCP-First** 企业 BI 元数据与治理平台。
+基于 **Apache Superset 6.1+**、**MySQL 数仓**与 **dbt** 的 **MCP-First** 企业 BI 元数据与治理平台。
 
-完整架构与技术调研见 [docs/phase-0-architecture.md](docs/phase-0-architecture.md)。
+- 架构与调研文档：[docs/phase-0-architecture.md](docs/phase-0-architecture.md)
+- 双 MCP 客户端接入与 AI 看板开发规范：[docs/mcp-client-guide.md](docs/mcp-client-guide.md)
 
-## Phase 1 快速启动（dbt 元数据接入与数仓浏览器 POC）
+## 快速启动（Phase 1 + Phase 2）
 
-### 1. 启动后端（FastAPI）
-
-默认使用本地 SQLite 即可直接体验；生产/联调可先启动 PostgreSQL：
+### 1. 启动 Superset 6.1+（含 `pymysql` 与原生 MCP）与数据库
 
 ```bash
-# 可选：启动带 pg_trgm 的 PostgreSQL 16
-docker compose -f deploy/docker-compose.phase1.yml up -d
-cp deploy/.env.example backend/.env
+# 如需脱网本地体验，追加 --profile demo-mysql 同时拉起带样例数据的 MySQL 8.4 只读数仓
+docker compose -f deploy/docker-compose.yml --profile demo-mysql up -d
+```
 
-# 安装依赖并启动 API（若需使用「服务器本地只读目录扫描」，设置允许的白名单父目录）
+- Superset Web UI：`http://localhost:8088`（默认连接 MySQL URI：`mysql+pymysql://bi_readonly:bi_readonly_pass@demo-mysql:3306/warehouse?charset=utf8mb4`）
+- Superset 原生 MCP：`http://localhost:5008/mcp`
+- Octopus PostgreSQL：`localhost:5433`
+
+### 2. 启动 Octopus 后端（REST API + 远程 Streamable HTTP dbt MCP `/mcp`）
+
+```bash
 cd backend
 uv sync
-OCTOPUS_ALLOWED_LOCAL_ROOTS=/path/to/your/dbt-root uv run uvicorn app.main:app --reload --port 8000
+# 本地只读目录扫描需显式配置允许父目录白名单
+OCTOPUS_ALLOWED_LOCAL_ROOTS=$(pwd)/tests/fixtures \
+  uv run uvicorn app.main:app --reload --port 8000
 ```
 
-运行自动化测试（包含真实 `dbt-clickhouse` 样例产物、血缘与安全边界测试）：
+运行全部自动化测试与代码检查（含 MySQL dbt 解析、本地目录安全扫描、Superset 映射与锁定回写、Streamable HTTP MCP 鉴权与审计）：
 
 ```bash
 cd backend
-uv run pytest -v
 uv run ruff check app tests
+uv run pytest -v
 ```
 
-### 2. 启动前端控制台（React + TypeScript + Ant Design 5）
+### 3. 启动前端控制台（React + TypeScript + Ant Design 5）
 
 ```bash
 cd frontend
@@ -37,4 +44,7 @@ pnpm install
 pnpm dev
 ```
 
-浏览器打开 `http://localhost:5173`，新建项目后可直接拖入 `backend/tests/fixtures/sample_dbt_clickhouse/` 下的 `manifest.json`、`catalog.json`、`run_results.json`、`schema.yml`（或打包为 ZIP）验证分层、中文业务文档与血缘。
+打开 `http://localhost:5173`：
+1. 新建 MySQL dbt 项目，填入路径 `<repo>/backend/tests/fixtures/sample_dbt_mysql`（或公司服务器本地 dbt 目录），点击**「立即扫描同步」**；
+2. 在**「Superset 映射与回写」**页填入个人 Superset Token，执行自动匹配与受控中文描述回写；
+3. 在**「MCP 接入」**页生成个人 Token，一键复制双 MCP JSON 配置到 Cursor / Claude Desktop 开始 AI 辅助看板搭建。

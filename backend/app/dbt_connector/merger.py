@@ -20,12 +20,12 @@ def normalize_relation_fqn(
 ) -> str:
     """Normalize physical relation key by warehouse dialect.
 
-    ClickHouse and MySQL use a 2-level namespace (database.table) where dbt's
-    `schema` maps directly to the warehouse database and Superset's `schema`.
+    MySQL uses a 2-level namespace (database.table) where dbt's `schema` maps
+    directly to the MySQL database and Superset's `schema`.
     """
     alias_norm = (alias or "").strip().lower()
     schema_norm = (schema_name or "").strip().lower()
-    if adapter_type in ("clickhouse", "mysql", "postgres", "postgresql"):
+    if adapter_type in ("mysql", "postgres", "postgresql"):
         if schema_norm and alias_norm:
             return f"{schema_norm}.{alias_norm}"
         return alias_norm
@@ -57,7 +57,7 @@ def _append_origin(existing: str, added: str) -> str:
 def parse_and_merge_dbt_files(
     files: dict[str, bytes],
     *,
-    adapter_type: str = "clickhouse",
+    adapter_type: str = "mysql",
     max_yaml_bytes: int = 5 * 1024 * 1024,
 ) -> ParsedProjectBundle:
     """Parse and merge dbt files using ADR-0005 precedence.

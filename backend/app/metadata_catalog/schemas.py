@@ -34,9 +34,7 @@ class DomainRuleOut(DomainRuleIn):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str = ""
-    adapter_type: str = Field(
-        default="clickhouse", pattern="^(clickhouse|mysql|postgres|postgresql)$"
-    )
+    adapter_type: str = Field(default="mysql", pattern="^(mysql|postgres|postgresql)$")
     superset_database_id: int | None = None
     connector_type: str = Field(default="upload", pattern="^(upload|git|local_ro)$")
     local_path: str | None = Field(default=None, max_length=1024)

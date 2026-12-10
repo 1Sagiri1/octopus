@@ -37,6 +37,7 @@ import {
   InboxOutlined,
   LinkOutlined,
   PlusOutlined,
+  RobotOutlined,
   SearchOutlined,
   SettingOutlined,
   SyncOutlined,
@@ -52,6 +53,8 @@ import {
   type SnapshotSummary,
 } from './api/dbt';
 import { LineageView } from './components/LineageView';
+import { McpAccessPanel } from './components/McpAccessPanel';
+import { SupersetMappingPanel } from './components/SupersetMappingPanel';
 
 const { Header, Content } = Layout;
 const { Title, Text } = Typography;
@@ -350,7 +353,7 @@ export function App() {
               Octopus
             </Title>
             <Tag color="geekblue" style={{ borderRadius: 999 }}>
-              Phase 1 · dbt 数仓元数据中心
+              Phase 2 · MySQL dbt &amp; Superset MCP
             </Tag>
           </Space>
 
@@ -730,6 +733,29 @@ export function App() {
                   ),
                 },
                 {
+                  key: 'mappings',
+                  label: (
+                    <span>
+                      <LinkOutlined /> Superset 映射与回写
+                    </span>
+                  ),
+                  children: (
+                    <SupersetMappingPanel
+                      project={selectedProject}
+                      onRefreshCatalog={() => loadProjectData(selectedProject.id)}
+                    />
+                  ),
+                },
+                {
+                  key: 'mcp',
+                  label: (
+                    <span>
+                      <RobotOutlined /> MCP 接入
+                    </span>
+                  ),
+                  children: <McpAccessPanel />,
+                },
+                {
                   key: 'rules',
                   label: (
                     <span>
@@ -948,14 +974,14 @@ export function App() {
         <Form
           form={createForm}
           layout="vertical"
-          initialValues={{ adapter_type: 'clickhouse', connector_type: 'local_ro' }}
+          initialValues={{ adapter_type: 'mysql', connector_type: 'local_ro' }}
         >
           <Form.Item
             name="name"
             label="项目名称"
             rules={[{ required: true, message: '请输入项目名称' }]}
           >
-            <Input placeholder="例如：enterprise-clickhouse-dw" />
+            <Input placeholder="例如：enterprise-mysql-dw" />
           </Form.Item>
           <Form.Item name="description" label="项目描述" initialValue="">
             <Input.TextArea rows={2} placeholder="简要说明数仓业务范围" />
@@ -963,9 +989,8 @@ export function App() {
           <Form.Item name="adapter_type" label="数仓方言">
             <Select
               options={[
-                { value: 'clickhouse', label: 'ClickHouse (dbt-clickhouse)' },
+                { value: 'mysql', label: 'MySQL (dbt-mysql)' },
                 { value: 'postgres', label: 'PostgreSQL' },
-                { value: 'mysql', label: 'MySQL' },
               ]}
             />
           </Form.Item>

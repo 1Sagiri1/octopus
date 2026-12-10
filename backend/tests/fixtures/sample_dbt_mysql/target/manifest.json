@@ -3,7 +3,7 @@
     "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
     "dbt_version": "1.9.1",
     "project_name": "enterprise_dw",
-    "adapter_type": "clickhouse"
+    "adapter_type": "mysql"
   },
   "nodes": {
     "model.enterprise_dw.dwd_warehouse_product_inventory_di": {
@@ -44,7 +44,7 @@
         "stat_dt": {"name": "stat_dt", "description": "统计日期"},
         "warehouse_code": {"name": "warehouse_code", "description": "仓库编码"},
         "product_code": {"name": "product_code", "description": "商品SKU编码"},
-        "turnover_days": {"name": "turnover_days", "description": "近30天库存周转天数", "data_type": "Float32"},
+        "turnover_days": {"name": "turnover_days", "description": "近30天库存周转天数", "data_type": "float"},
         "inventory_amount": {"name": "inventory_amount", "description": "近30天平均库存金额（元）"}
       },
       "depends_on": {"nodes": ["model.enterprise_dw.dwd_warehouse_product_inventory_di"]}
