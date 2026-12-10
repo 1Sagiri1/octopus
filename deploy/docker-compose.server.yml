@@ -1,0 +1,59 @@
+# Server production override for constrained-RAM hosts (e.g., 3-8 GB free RAM co-located with Airflow/dbt).
+#
+# Usage:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.server.yml --profile fullstack up -d --build
+#
+# Key safeguards:
+# - Exposes ONLY Superset Web UI (:8088) to LAN; binds MCP/API/Admin UI/PG strictly to 127.0.0.1.
+# - Moves Octopus Admin Web UI from :8080 -> 127.0.0.1:${OCTOPUS_WEB_PORT:-8090} to avoid Airflow (:8080) conflict.
+# - Caps container memory & Gunicorn/MCP workers to prevent OOM interference with co-located dbt/Airflow jobs.
+# - Mounts host dbt project read-only (${DBT_HOST_PATH}:/srv/dbt:ro) and enables host.docker.internal for local DBs.
+
+services:
+  superset-db:
+    mem_limit: 256m
+
+  superset-redis:
+    mem_limit: 128m
+
+  superset-app:
+    mem_limit: 1024m
+    environment:
+      SERVER_WORKER_AMOUNT: "2"
+      SERVER_THREADS_AMOUNT: "8"
+      GUNICORN_TIMEOUT: "90"
+      WORKER_MAX_REQUESTS: "500"
+      WORKER_MAX_REQUESTS_JITTER: "50"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  superset-mcp:
+    mem_limit: 512m
+    environment:
+      SUPERSET_MCP_TOOL_WORKERS: "2"
+      SUPERSET_MCP_METADATA_TOOL_WORKERS: "4"
+    ports: !override
+      - "127.0.0.1:${SUPERSET_MCP_PORT:-5008}:5008"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  octopus-db:
+    mem_limit: 256m
+    ports: !override
+      - "127.0.0.1:5433:5432"
+
+  octopus-api:
+    mem_limit: 384m
+    environment:
+      OCTOPUS_AUTH_ENABLED: "${OCTOPUS_AUTH_ENABLED:-true}"
+      OCTOPUS_ALLOWED_LOCAL_ROOTS: "/srv/dbt"
+      OCTOPUS_CORS_ORIGINS: "${OCTOPUS_CORS_ORIGINS:-http://127.0.0.1:8090,http://localhost:8090}"
+    ports: !override
+      - "127.0.0.1:${OCTOPUS_API_PORT:-8000}:8000"
+    volumes:
+      - "${DBT_HOST_PATH:-./empty-dbt}:/srv/dbt/project:ro"
+
+  octopus-web:
+    mem_limit: 64m
+    ports: !override
+      - "127.0.0.1:${OCTOPUS_WEB_PORT:-8090}:80"
