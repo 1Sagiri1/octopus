@@ -341,6 +341,20 @@ class UserMcpToken(Base):
     )
 
 
+class PortalFavorite(Base):
+    __tablename__ = "portal_favorites"
+    __table_args__ = (
+        UniqueConstraint("username", "superset_dashboard_id", name="uq_portal_fav_user_dash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    superset_dashboard_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 

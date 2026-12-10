@@ -12,6 +12,7 @@ from app.models.entities import (
     DbtProject,
     DbtSnapshot,
     DbtSource,
+    PortalFavorite,
     UserMcpToken,
 )
 
@@ -29,5 +30,6 @@ __all__ = [
     "DbtProject",
     "DbtSnapshot",
     "DbtSource",
+    "PortalFavorite",
     "UserMcpToken",
 ]

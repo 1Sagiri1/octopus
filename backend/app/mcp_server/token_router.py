@@ -8,11 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthenticatedUser, require_bi_admin
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.entities import AuditLog, UserMcpToken
 
-router = APIRouter(prefix="/api/v1/mcp", tags=["mcp-tokens"])
+router = APIRouter(
+    prefix="/api/v1/mcp",
+    tags=["mcp-tokens"],
+    dependencies=[Depends(require_bi_admin)],
+)
 
 
 def hash_mcp_token(raw_token: str) -> str:
@@ -73,17 +78,33 @@ def get_client_config_template():
 
 
 @router.get("/tokens", response_model=list[McpTokenOut])
-def list_tokens(db: Session = Depends(get_db)):
-    rows = list(db.scalars(select(UserMcpToken).order_by(UserMcpToken.id.desc())).all())
+def list_tokens(
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_bi_admin),
+):
+    stmt = select(UserMcpToken).order_by(UserMcpToken.id.desc())
+    if not user.is_super_admin:
+        stmt = stmt.where(UserMcpToken.superset_username == user.username)
+    rows = list(db.scalars(stmt).all())
     return [McpTokenOut.model_validate(r) for r in rows]
 
 
 @router.post("/tokens", response_model=McpTokenCreatedOut, status_code=status.HTTP_201_CREATED)
-def create_token(payload: McpTokenCreateIn, db: Session = Depends(get_db)):
+def create_token(
+    payload: McpTokenCreateIn,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_bi_admin),
+):
+    target_username = payload.superset_username.strip()
+    if not user.is_super_admin and target_username != user.username:
+        raise HTTPException(
+            status_code=403,
+            detail="BI Admins can only create MCP tokens for their own Superset username.",
+        )
     raw_token = f"oct_{secrets.token_urlsafe(32)}"
     row = UserMcpToken(
         name=payload.name.strip(),
-        superset_username=payload.superset_username.strip(),
+        superset_username=target_username,
         token_prefix=raw_token[:12],
         token_hash=hash_mcp_token(raw_token),
         is_active=True,
@@ -111,10 +132,19 @@ def create_token(payload: McpTokenCreateIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
-def revoke_token(token_id: int, db: Session = Depends(get_db)):
+def revoke_token(
+    token_id: int,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_bi_admin),
+):
     row = db.get(UserMcpToken, token_id)
     if not row:
         raise HTTPException(status_code=404, detail=f"MCP token {token_id} not found")
+    if not user.is_super_admin and row.superset_username != user.username:
+        raise HTTPException(
+            status_code=403,
+            detail="BI Admins can only revoke their own MCP tokens.",
+        )
     row.is_active = False
     db.add(
         AuditLog(

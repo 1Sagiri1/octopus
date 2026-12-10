@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
+from app.core.auth_router import router as auth_router
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.governance.router import router as governance_router
@@ -12,6 +13,7 @@ from app.mcp_server.server import BearerTokenMcpMiddleware, create_dbt_mcp_serve
 from app.mcp_server.token_router import router as mcp_token_router
 from app.metadata_catalog.router import router as dbt_router
 from app.models import entities  # noqa: F401
+from app.portal.router import router as portal_router
 from app.superset_bridge.router import router as superset_router
 
 
@@ -43,9 +45,11 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.include_router(auth_router)
     app.include_router(dbt_router)
     app.include_router(superset_router)
     app.include_router(governance_router)
+    app.include_router(portal_router)
     app.include_router(mcp_token_router)
 
     # Mount remote Streamable HTTP dbt MCP Server with per-user Bearer auth

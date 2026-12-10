@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     superset_base_url: str = "http://localhost:8088"
     superset_mcp_url: str = "http://localhost:5008/mcp"
     public_base_url: str = "http://localhost:8000"
+    auth_enabled: bool = False
+    super_admin_roles: str = "Admin"
+    bi_admin_roles: str = "Admin,Alpha,BI_Admin"
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MiB
     max_zip_files: int = 2000
     max_single_yaml_bytes: int = 5 * 1024 * 1024  # 5 MiB

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthenticatedUser, require_bi_admin, require_super_admin
 from app.core.database import get_db
 from app.governance import service
 from app.models.entities import (
@@ -17,7 +18,11 @@ from app.models.entities import (
 from app.superset_bridge.client import SupersetClient, SupersetClientError
 from app.superset_bridge.router import get_superset_client
 
-router = APIRouter(prefix="/api/v1/governance", tags=["governance"])
+router = APIRouter(
+    prefix="/api/v1/governance",
+    tags=["governance"],
+    dependencies=[Depends(require_bi_admin)],
+)
 
 
 class PublishIn(BaseModel):
@@ -239,6 +244,7 @@ def list_audit_logs(
     action: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_super_admin),
 ):
     stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
     if actor and actor.strip():

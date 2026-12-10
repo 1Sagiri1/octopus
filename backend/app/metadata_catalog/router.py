@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthenticatedUser, require_bi_admin, require_super_admin
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import SecurityValidationError
@@ -33,7 +34,11 @@ from app.metadata_catalog.schemas import (
 )
 from app.models.entities import DatasetMapping, DbtProject, DbtSnapshot
 
-router = APIRouter(prefix="/api/v1/dbt", tags=["dbt-metadata"])
+router = APIRouter(
+    prefix="/api/v1/dbt",
+    tags=["dbt-metadata"],
+    dependencies=[Depends(require_bi_admin)],
+)
 
 
 def _get_project_or_404(db: Session, project_id: int) -> DbtProject:
@@ -56,11 +61,15 @@ def list_projects(db: Session = Depends(get_db)):
 
 
 @router.post("/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
-def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+def create_project(
+    payload: ProjectCreate,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_super_admin),
+):
     existing = db.scalars(select(DbtProject).where(DbtProject.name == payload.name.strip())).first()
     if existing:
         raise HTTPException(status_code=409, detail=f"Project '{payload.name}' already exists.")
-    project = service.create_project(db, payload)
+    project = service.create_project(db, payload, actor=user.username)
     return ProjectOut.model_validate(project)
 
 
@@ -143,6 +152,7 @@ def save_git_config(
     project_id: int,
     payload: GitConfigIn,
     db: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_super_admin),
 ):
     project = _get_project_or_404(db, project_id)
     settings = get_settings()
@@ -228,7 +238,11 @@ def sync_git_repository(
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_project(project_id: int, db: Session = Depends(get_db)):
+def delete_project(
+    project_id: int,
+    db: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_super_admin),
+):
     project = _get_project_or_404(db, project_id)
     project.active_snapshot_id = None
     db.flush()
@@ -303,9 +317,14 @@ def get_layer_rules(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/projects/{project_id}/layer-rules", response_model=list[LayerRuleOut])
-def put_layer_rules(project_id: int, rules: list[LayerRuleIn], db: Session = Depends(get_db)):
+def put_layer_rules(
+    project_id: int,
+    rules: list[LayerRuleIn],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_super_admin),
+):
     project = _get_project_or_404(db, project_id)
-    updated = service.replace_layer_rules(db, project, rules)
+    updated = service.replace_layer_rules(db, project, rules, actor=user.username)
     return [LayerRuleOut.model_validate(r) for r in updated]
 
 
@@ -316,9 +335,14 @@ def get_domain_rules(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/projects/{project_id}/domain-rules", response_model=list[DomainRuleOut])
-def put_domain_rules(project_id: int, rules: list[DomainRuleIn], db: Session = Depends(get_db)):
+def put_domain_rules(
+    project_id: int,
+    rules: list[DomainRuleIn],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_super_admin),
+):
     project = _get_project_or_404(db, project_id)
-    updated = service.replace_domain_rules(db, project, rules)
+    updated = service.replace_domain_rules(db, project, rules, actor=user.username)
     return [DomainRuleOut.model_validate(r) for r in updated]
 
 

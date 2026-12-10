@@ -12,3 +12,7 @@ Only non-obvious runtime behaviors verified directly inside `apache/superset:lat
    - Start with `/app/.venv/bin/superset mcp run --host 0.0.0.0 --port 5008` (not `python -m superset.mcp_service`, which skips the auth factory).
    - Set `MCP_JWT_ALGORITHM = "HS256"` explicitly when using symmetric `MCP_JWT_SECRET` (otherwise Superset defaults to `RS256` and ignores the secret).
    - Streamable HTTP responses may emit `notifications/message` SSE frames before the final JSON-RPC `result` frame; always scan for the frame containing `"result"` or `"error"`.
+7. **Multi-tenant MCP `g.user` & `DASHBOARD_RBAC` `RoleInfo` bug**:
+   - Superset 6.1.0's default `JWTVerifier` verifies the Bearer token but does not populate Flask `g.user` from JWT claims without `MCP_AUTH_FACTORY`. Octopus installs `_octopus_mcp_auth_factory` in [deploy/superset/superset_config.py](../deploy/superset/superset_config.py) to resolve `g.user` per request (fail-closed, zero shared admin fallback).
+   - Upstream 6.1.0 bug: `superset/mcp_service/dashboard/schemas.py` calls `RoleInfo.model_validate(role, from_attributes=True)` when `DASHBOARD_RBAC` roles are bound to a dashboard, crashing because `Role.permissions` holds `PermissionView` ORM instances instead of `str`. `_install_role_info_serializer_fix()` patches `RoleInfo.model_validate` cleanly in config without forking Superset.
+   - Note on `sql_lab`: Superset separates `can_execute_sql_query on SQLLab` into the `sql_lab` role rather than `Alpha`, so `BI_Admin` merges `Alpha` + `sql_lab` minus User/Role admin views.

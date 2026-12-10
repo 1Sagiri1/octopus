@@ -296,3 +296,67 @@ def update_mapping_locks(
     db.commit()
     db.refresh(mapping)
     return mapping
+
+
+def check_db_vs_dbt_schema_drift(
+    db: Session,
+    project: DbtProject,
+    client: SupersetClient,
+) -> dict[str, Any]:
+    """Compare live Superset Physical Dataset columns against active dbt Metadata Snapshot."""
+    if not project.active_snapshot_id:
+        raise SupersetClientError("Project has no active dbt Metadata Snapshot.", status_code=400)
+
+    mappings = list(
+        db.scalars(
+            select(DatasetMapping).where(
+                DatasetMapping.project_id == project.id,
+                DatasetMapping.superset_dataset_id.is_not(None),
+                DatasetMapping.status.in_(["auto_matched", "manual_bound"]),
+            )
+        ).all()
+    )
+    models_by_uid = {
+        m.unique_id: m
+        for m in db.scalars(
+            select(DbtModel)
+            .options(selectinload(DbtModel.columns))
+            .where(DbtModel.snapshot_id == project.active_snapshot_id)
+        ).all()
+    }
+
+    diffs: list[dict[str, Any]] = []
+    drifted_models = 0
+    for mapping in mappings:
+        model = models_by_uid.get(mapping.model_unique_id)
+        if not model or mapping.superset_dataset_id is None:
+            continue
+        ds = client.get_dataset(mapping.superset_dataset_id)
+        db_cols = {
+            str(c.get("column_name") or "").lower()
+            for c in (ds.get("columns") or [])
+            if c.get("column_name")
+        }
+        dbt_cols = {c.name.lower() for c in model.columns}
+        missing_in_db = sorted(dbt_cols - db_cols)
+        undocumented_in_dbt = sorted(db_cols - dbt_cols)
+        is_drifted = bool(missing_in_db or undocumented_in_dbt)
+        if is_drifted:
+            drifted_models += 1
+        diffs.append(
+            {
+                "model_unique_id": model.unique_id,
+                "model_name": model.name,
+                "superset_dataset_id": mapping.superset_dataset_id,
+                "is_drifted": is_drifted,
+                "missing_in_db": missing_in_db,
+                "undocumented_in_dbt": undocumented_in_dbt,
+            }
+        )
+
+    return {
+        "project_id": project.id,
+        "checked_models": len(diffs),
+        "drifted_models": drifted_models,
+        "items": diffs,
+    }

@@ -369,3 +369,63 @@ def test_mcp_streamable_http_auth_tools_sanitization_and_audit(env):
         json={"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {}},
     )
     assert revoked.status_code == 401
+
+
+def test_db_vs_dbt_schema_drift_detects_missing_and_undocumented_columns(env):
+    client, app, _ = env
+    pid = client.post(
+        "/api/v1/dbt/projects",
+        json={
+            "name": "mysql-drift-dw",
+            "adapter_type": "mysql",
+            "superset_database_id": 1,
+            "connector_type": "local_ro",
+            "local_path": str(FIXTURE_DIR),
+        },
+    ).json()["id"]
+    assert client.post(f"/api/v1/dbt/projects/{pid}/sync/local").status_code == 201
+
+    dws_uid = "model.enterprise_dw.dws_warehouse_product_turnover_days_rolling30d_di"
+    assert (
+        client.put(
+            f"/api/v1/dbt/projects/{pid}/mappings/{dws_uid}",
+            json={
+                "superset_dataset_id": 101,
+                "superset_table_name": "warehouse.dws_warehouse_product_turnover_days_rolling30d_di",
+            },
+        ).status_code
+        == 200
+    )
+
+    def drift_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/v1/dataset/101":
+            return httpx.Response(
+                200,
+                json={
+                    "result": {
+                        "id": 101,
+                        "table_name": "dws_warehouse_product_turnover_days_rolling30d_di",
+                        "columns": [
+                            {"column_name": "warehouse_code"},
+                            {"column_name": "extra_live_mysql_col"},
+                        ],
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    app.dependency_overrides[get_superset_client] = lambda: SupersetClient(
+        base_url="http://superset.local",
+        bearer_token="user-personal-jwt",
+        transport=httpx.MockTransport(drift_handler),
+    )
+
+    resp = client.post(f"/api/v1/superset/projects/{pid}/schema-drift")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["checked_models"] == 1
+    assert payload["drifted_models"] == 1
+    item = payload["items"][0]
+    assert item["is_drifted"] is True
+    assert "turnover_days" in item["missing_in_db"]
+    assert item["undocumented_in_dbt"] == ["extra_live_mysql_col"]

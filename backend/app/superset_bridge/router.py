@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_bi_admin
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.metadata_catalog.schemas import DatasetMappingOut
@@ -9,7 +10,11 @@ from app.models.entities import DbtProject
 from app.superset_bridge import service
 from app.superset_bridge.client import SupersetClient, SupersetClientError
 
-router = APIRouter(prefix="/api/v1/superset", tags=["superset-bridge"])
+router = APIRouter(
+    prefix="/api/v1/superset",
+    tags=["superset-bridge"],
+    dependencies=[Depends(require_bi_admin)],
+)
 
 
 class WritebackIn(BaseModel):
@@ -29,13 +34,17 @@ class MappingLocksIn(BaseModel):
 
 
 def get_superset_client(
+    authorization: str | None = Header(default=None, alias="Authorization"),
     x_superset_token: str | None = Header(default=None, alias="X-Superset-Token"),
     x_superset_url: str | None = Header(default=None, alias="X-Superset-Url"),
 ) -> SupersetClient:
     settings = get_settings()
     base_url = (x_superset_url or settings.superset_base_url).strip()
+    token = (x_superset_token or "").strip()
+    if not token and authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
     try:
-        return SupersetClient(base_url=base_url, bearer_token=x_superset_token or "")
+        return SupersetClient(base_url=base_url, bearer_token=token)
     except SupersetClientError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -133,5 +142,18 @@ def update_mapping_locks(
             db, project, model_unique_id, payload.locked_columns_json, actor=payload.actor
         )
         return DatasetMappingOut.model_validate(mapping)
+    except SupersetClientError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/schema-drift")
+def check_schema_drift(
+    project_id: int,
+    db: Session = Depends(get_db),
+    client: SupersetClient = Depends(get_superset_client),
+):
+    project = _get_project_or_404(db, project_id)
+    try:
+        return service.check_db_vs_dbt_schema_drift(db, project, client)
     except SupersetClientError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
