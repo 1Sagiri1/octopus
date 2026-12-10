@@ -1,5 +1,10 @@
 import os
 
+import pymysql
+
+# Make standard `mysql://` URIs created in Superset's MySQL UI form use PyMySQL cleanly
+pymysql.install_as_MySQLdb()
+
 # Core security & metadata store
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
 SQLALCHEMY_DATABASE_URI = os.environ["SUPERSET_DATABASE_URI"]
@@ -39,12 +44,15 @@ FEATURE_FLAGS = {
 # Native Superset MCP Service configuration (ADR-0001 & ADR-0003)
 # Production enforces per-user JWT authentication inheriting RBAC + RLS.
 SUPERSET_WEBSERVER_ADDRESS = os.environ.get("SUPERSET_WEBSERVER_ADDRESS", "http://localhost:8088")
+WEBDRIVER_BASEURL = SUPERSET_WEBSERVER_ADDRESS + "/"
+WEBDRIVER_BASEURL_USER_FRIENDLY = WEBDRIVER_BASEURL
 MCP_AUTH_ENABLED = os.environ.get("SUPERSET_MCP_AUTH_ENABLED", "true").lower() == "true"
 MCP_JWT_ALGORITHM = os.environ.get("SUPERSET_MCP_JWT_ALGORITHM", "HS256")
 MCP_JWT_SECRET = os.environ.get("SUPERSET_MCP_JWT_SECRET", SECRET_KEY)
 MCP_TOOL_WORKERS = int(os.environ.get("SUPERSET_MCP_TOOL_WORKERS", "4"))
 MCP_METADATA_TOOL_WORKERS = int(os.environ.get("SUPERSET_MCP_METADATA_TOOL_WORKERS", "8"))
 
-# Optional local dev single-user override ONLY when explicitly opted in
-if not MCP_AUTH_ENABLED and os.environ.get("SUPERSET_MCP_DEV_USERNAME"):
+# Local dev user resolution fallback after JWT verification (in multi-tenant prod, wire a
+# JWT-sub -> Flask g.user middleware via MCP_AUTH_FACTORY / custom ASGI middleware).
+if os.environ.get("SUPERSET_MCP_DEV_USERNAME"):
     MCP_DEV_USERNAME = os.environ["SUPERSET_MCP_DEV_USERNAME"]

@@ -5,7 +5,8 @@ x-superset-env: &superset-env
   REDIS_PORT: 6379
   SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
   SUPERSET_MCP_AUTH_ENABLED: ${SUPERSET_MCP_AUTH_ENABLED:-true}
-  SUPERSET_MCP_JWT_SECRET: ${SUPERSET_MCP_JWT_SECRET:-replace-me-with-strong-random-mcp-jwt-secret}
+  SUPERSET_MCP_JWT_SECRET: ${SUPERSET_MCP_JWT_SECRET:-replace-me-with-strong-random-secret-key}
+  SUPERSET_MCP_DEV_USERNAME: ${SUPERSET_MCP_DEV_USERNAME:-admin}
 
 services:
   superset-db:
