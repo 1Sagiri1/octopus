@@ -30,20 +30,33 @@ import {
 import type { UploadFile } from 'antd';
 import {
   ApartmentOutlined,
+  AppstoreOutlined,
   AuditOutlined,
+  BranchesOutlined,
   CloudUploadOutlined,
   DatabaseOutlined,
   DeleteOutlined,
   FolderOpenOutlined,
   InboxOutlined,
   LinkOutlined,
+  LoginOutlined,
+  LogoutOutlined,
   PlusOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
   SyncOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
+import {
+  authApi,
+  clearAuthSession,
+  getSavedSupersetUrl,
+  gitSyncApi,
+  saveAuthSession,
+  type AuthUser,
+} from './api/auth';
 import {
   dbtApi,
   type CatalogOverview,
@@ -55,6 +68,7 @@ import {
   type SnapshotSummary,
 } from './api/dbt';
 import { AuditLogPanel } from './components/AuditLogPanel';
+import { BusinessPortalPanel } from './components/BusinessPortalPanel';
 import { GovernancePanel } from './components/GovernancePanel';
 import { LineageView } from './components/LineageView';
 import { McpAccessPanel } from './components/McpAccessPanel';
@@ -106,6 +120,14 @@ export function App() {
   const [syncingLocal, setSyncingLocal] = useState(false);
   const [savingPath, setSavingPath] = useState(false);
 
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginForm] = Form.useForm();
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [gitForm] = Form.useForm();
+  const [syncingGit, setSyncingGit] = useState(false);
+
   const loadProjects = useCallback(async () => {
     try {
       const list = await dbtApi.listProjects();
@@ -149,8 +171,17 @@ export function App() {
   }, [msgApi, searchQuery, selectedDomain, selectedLayer]);
 
   useEffect(() => {
-    loadProjects();
-  }, [loadProjects]);
+    authApi
+      .me()
+      .then((me) => setCurrentUser(me))
+      .catch(() => setCurrentUser(null));
+  }, []);
+
+  useEffect(() => {
+    if (currentUser?.role_tier !== 'viewer') {
+      loadProjects();
+    }
+  }, [loadProjects, currentUser?.role_tier]);
 
   useEffect(() => {
     if (selectedProjectId) {
@@ -275,6 +306,53 @@ export function App() {
     }
   };
 
+  const handleLogin = async () => {
+    try {
+      const vals = await loginForm.validateFields();
+      setLoggingIn(true);
+      const res = await authApi.login(vals);
+      saveAuthSession(res.access_token, res.superset_url);
+      setCurrentUser(res.user);
+      setLoginModalOpen(false);
+      loginForm.resetFields(['password']);
+      msgApi.success(`已登录：${res.user.username}（${res.user.role_tier}）`);
+      if (res.user.role_tier !== 'viewer') {
+        await loadProjects();
+      }
+    } catch (err) {
+      if ((err as Error).message) msgApi.error((err as Error).message);
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setCurrentUser(null);
+    msgApi.info('已退出登录');
+  };
+
+  const handleGitSync = async (saveFirst: boolean) => {
+    if (!selectedProjectId) return;
+    try {
+      const vals = await gitForm.validateFields();
+      setSyncingGit(true);
+      if (saveFirst) {
+        await gitSyncApi.saveConfig(selectedProjectId, vals);
+        msgApi.success('已加密保存 Git 仓库配置');
+      }
+      await gitSyncApi.syncNow(selectedProjectId, saveFirst ? undefined : vals);
+      msgApi.success('Git 只读拉取与解析同步完成');
+      setActiveTab('catalog');
+      await loadProjects();
+      await loadProjectData(selectedProjectId);
+    } catch (err) {
+      if ((err as Error).message) msgApi.error((err as Error).message);
+    } finally {
+      setSyncingGit(false);
+    }
+  };
+
   const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? null;
 
   useEffect(() => {
@@ -362,28 +440,48 @@ export function App() {
           </Space>
 
           <Space size={12}>
-            <Select
-              style={{ width: 260 }}
-              placeholder="选择 dbt 项目"
-              value={selectedProjectId ?? undefined}
-              onChange={(val) => {
-                setSelectedProjectId(val);
-                setSelectedLayer(undefined);
-                setSelectedDomain(undefined);
-              }}
-              options={projects.map((p) => ({
-                value: p.id,
-                label: `${p.name} (${p.adapter_type})`,
-              }))}
-            />
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateModalOpen(true)}>
-              新建 dbt 项目
-            </Button>
+            {currentUser?.role_tier !== 'viewer' && (
+              <>
+                <Select
+                  style={{ width: 240 }}
+                  placeholder="选择 dbt 项目"
+                  value={selectedProjectId ?? undefined}
+                  onChange={(val) => {
+                    setSelectedProjectId(val);
+                    setSelectedLayer(undefined);
+                    setSelectedDomain(undefined);
+                  }}
+                  options={projects.map((p) => ({
+                    value: p.id,
+                    label: `${p.name} (${p.adapter_type})`,
+                  }))}
+                />
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateModalOpen(true)}>
+                  新建 dbt 项目
+                </Button>
+              </>
+            )}
+            {currentUser ? (
+              <Space size={8}>
+                <Tag icon={<UserOutlined />} color={currentUser.role_tier === 'viewer' ? 'green' : 'purple'}>
+                  {currentUser.username} · {currentUser.role_tier}
+                </Tag>
+                <Button icon={<LogoutOutlined />} onClick={handleLogout}>
+                  切换账号
+                </Button>
+              </Space>
+            ) : (
+              <Button icon={<LoginOutlined />} onClick={() => setLoginModalOpen(true)}>
+                登录 Superset
+              </Button>
+            )}
           </Space>
         </Header>
 
         <Content style={{ padding: '24px 28px', maxWidth: 1440, width: '100%', margin: '0 auto' }}>
-          {!selectedProject ? (
+          {currentUser?.role_tier === 'viewer' ? (
+            <BusinessPortalPanel />
+          ) : !selectedProject ? (
             <Card className="soft-card" style={{ textAlign: 'center', padding: '56px 24px' }}>
               <Empty description="尚未配置任何 dbt 数仓项目" />
               <Button
@@ -634,6 +732,59 @@ export function App() {
                       <Card
                         className="soft-card"
                         bordered={false}
+                        title={
+                          <Space>
+                            <BranchesOutlined style={{ color: '#4f46e5' }} />
+                            Git 仓库只读拉取同步（支持私有仓库 PAT 加密存储）
+                          </Space>
+                        }
+                      >
+                        <Form form={gitForm} layout="vertical" initialValues={{ branch: 'main', subdir: '' }}>
+                          <Row gutter={12}>
+                            <Col xs={24} md={10}>
+                              <Form.Item
+                                name="repo_url"
+                                label="Git 仓库地址（严禁在 URL 内嵌密码）"
+                                rules={[{ required: true, message: '请输入 Git URL' }]}
+                              >
+                                <Input className="mono" placeholder="https://github.com/org/dbt-warehouse.git" />
+                              </Form.Item>
+                            </Col>
+                            <Col xs={12} md={4}>
+                              <Form.Item name="branch" label="分支">
+                                <Input className="mono" placeholder="main" />
+                              </Form.Item>
+                            </Col>
+                            <Col xs={12} md={5}>
+                              <Form.Item name="subdir" label="子目录（可选）">
+                                <Input className="mono" placeholder="如 warehouse_dbt" />
+                              </Form.Item>
+                            </Col>
+                            <Col xs={24} md={5}>
+                              <Form.Item name="token" label="只读 Token（可选）">
+                                <Input.Password placeholder="仅加密落库或单次拉取" />
+                              </Form.Item>
+                            </Col>
+                          </Row>
+                          <Space>
+                            <Button loading={syncingGit} onClick={() => handleGitSync(false)}>
+                              单次只读拉取同步
+                            </Button>
+                            <Button
+                              type="primary"
+                              icon={<BranchesOutlined />}
+                              loading={syncingGit}
+                              onClick={() => handleGitSync(true)}
+                            >
+                              加密保存配置并同步
+                            </Button>
+                          </Space>
+                        </Form>
+                      </Card>
+
+                      <Card
+                        className="soft-card"
+                        bordered={false}
                         title={`或手动导入 dbt 元数据产物 → ${selectedProject.name}`}
                       >
                         <Dragger
@@ -767,6 +918,15 @@ export function App() {
                     </span>
                   ),
                   children: <McpAccessPanel />,
+                },
+                {
+                  key: 'portal',
+                  label: (
+                    <span>
+                      <AppstoreOutlined /> 业务 BI 门户预览
+                    </span>
+                  ),
+                  children: <BusinessPortalPanel />,
                 },
                 {
                   key: 'audit',
@@ -984,6 +1144,40 @@ export function App() {
           </Space>
         )}
       </Drawer>
+
+      <Modal
+        title="使用 Superset 账号登录（自动识别角色权限）"
+        open={loginModalOpen}
+        onOk={handleLogin}
+        onCancel={() => setLoginModalOpen(false)}
+        confirmLoading={loggingIn}
+        okText="登录"
+        cancelText="取消"
+      >
+        <Form
+          form={loginForm}
+          layout="vertical"
+          initialValues={{ superset_url: getSavedSupersetUrl() }}
+        >
+          <Form.Item name="superset_url" label="Superset 地址">
+            <Input className="mono" placeholder="http://localhost:8088" />
+          </Form.Item>
+          <Form.Item
+            name="username"
+            label="Superset 用户名"
+            rules={[{ required: true, message: '请输入用户名' }]}
+          >
+            <Input placeholder="admin / bi_admin / viewer_demo" />
+          </Form.Item>
+          <Form.Item
+            name="password"
+            label="密码"
+            rules={[{ required: true, message: '请输入密码' }]}
+          >
+            <Input.Password />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="新建 dbt 数仓项目"

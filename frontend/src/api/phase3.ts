@@ -1,3 +1,5 @@
+import { buildAuthHeaders } from './auth';
+
 export interface GovernedDashboard {
   id: number;
   superset_dashboard_id: number;
@@ -78,7 +80,10 @@ export interface AuditLogItem {
 }
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    ...init,
+    headers: buildAuthHeaders(init?.headers as Record<string, string> | undefined),
+  });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {

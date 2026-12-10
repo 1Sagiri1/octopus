@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from './auth';
 import type { DatasetMapping } from './dbt';
 
 export interface SupersetDatabase {
@@ -65,7 +66,10 @@ export interface McpClientConfigTemplate {
 }
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    ...init,
+    headers: buildAuthHeaders(init?.headers as Record<string, string> | undefined),
+  });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -140,6 +144,23 @@ export const supersetApi = {
         body: JSON.stringify({ locked_columns_json: lockedColumns }),
       },
     ),
+  checkSchemaDrift: (projectId: number, token: string, supersetUrl?: string) =>
+    req<{
+      project_id: number;
+      checked_models: number;
+      drifted_models: number;
+      items: Array<{
+        model_unique_id: string;
+        model_name: string;
+        superset_dataset_id: number;
+        is_drifted: boolean;
+        missing_in_db: string[];
+        undocumented_in_dbt: string[];
+      }>;
+    }>(`/api/v1/superset/projects/${projectId}/schema-drift`, {
+      method: 'POST',
+      headers: supersetHeaders(token, supersetUrl),
+    }),
 };
 
 export const mcpApi = {

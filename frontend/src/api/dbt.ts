@@ -1,3 +1,5 @@
+import { buildAuthHeaders } from './auth';
+
 export interface SnapshotSummary {
   id: number;
   project_id: number;
@@ -145,7 +147,10 @@ export interface LayerRule {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    ...init,
+    headers: buildAuthHeaders(init?.headers as Record<string, string> | undefined),
+  });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {

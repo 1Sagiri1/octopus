@@ -18,6 +18,7 @@ import {
   LinkOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
+import { getSavedAuthToken, getSavedSupersetUrl } from '../api/auth';
 import { dbtApi, type DatasetMapping, type DbtProject } from '../api/dbt';
 import {
   supersetApi,
@@ -35,13 +36,25 @@ interface Props {
 
 export function SupersetMappingPanel({ project, onRefreshCatalog }: Props) {
   const [msgApi, contextHolder] = message.useMessage();
-  const [supersetUrl, setSupersetUrl] = useState('http://localhost:8088');
-  const [supersetToken, setSupersetToken] = useState('');
+  const [supersetUrl, setSupersetUrl] = useState(getSavedSupersetUrl());
+  const [supersetToken, setSupersetToken] = useState(getSavedAuthToken());
 
   const [databases, setDatabases] = useState<SupersetDatabase[]>([]);
   const [mappings, setMappings] = useState<DatasetMapping[]>([]);
   const [matchResult, setMatchResult] = useState<AutoMatchResult | null>(null);
   const [writebackResult, setWritebackResult] = useState<WritebackResult | null>(null);
+  const [schemaDrift, setSchemaDrift] = useState<{
+    checked_models: number;
+    drifted_models: number;
+    items: Array<{
+      model_unique_id: string;
+      model_name: string;
+      superset_dataset_id: number;
+      is_drifted: boolean;
+      missing_in_db: string[];
+      undocumented_in_dbt: string[];
+    }>;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadMappings = useCallback(async () => {
@@ -133,6 +146,24 @@ export function SupersetMappingPanel({ project, onRefreshCatalog }: Props) {
       onRefreshCatalog();
     } catch (err) {
       msgApi.error((err as Error).message);
+    }
+  };
+
+  const handleCheckSchemaDrift = async () => {
+    if (!requireToken()) return;
+    setLoading(true);
+    try {
+      const res = await supersetApi.checkSchemaDrift(project.id, supersetToken, supersetUrl);
+      setSchemaDrift(res);
+      if (res.drifted_models > 0) {
+        msgApi.warning(`检测 ${res.checked_models} 个模型，发现 ${res.drifted_models} 个存在库表与 dbt 结构差异`);
+      } else {
+        msgApi.success(`检测 ${res.checked_models} 个已绑定模型，实时 MySQL 结构与 dbt 快照一致`);
+      }
+    } catch (err) {
+      msgApi.error((err as Error).message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -259,6 +290,9 @@ export function SupersetMappingPanel({ project, onRefreshCatalog }: Props) {
         title="dbt Data Model ↔ Superset Physical Dataset 映射列表"
         extra={
           <Space>
+            <Button loading={loading} onClick={handleCheckSchemaDrift}>
+              实时库表 vs dbt 差异检查
+            </Button>
             <Button loading={loading} onClick={() => handleWriteback(true)}>
               预览中文回写 (Dry-Run)
             </Button>
@@ -335,6 +369,37 @@ export function SupersetMappingPanel({ project, onRefreshCatalog }: Props) {
           ]}
         />
       </Card>
+
+      {schemaDrift && (
+        <Card className="soft-card" bordered={false} title="实时库表结构 vs dbt 活跃快照差异报告">
+          <Table
+            rowKey="model_unique_id"
+            size="small"
+            pagination={false}
+            dataSource={schemaDrift.items}
+            columns={[
+              { title: '模型', dataIndex: 'model_name', render: (v) => <Text className="mono">{v}</Text> },
+              { title: 'Dataset ID', dataIndex: 'superset_dataset_id', width: 100 },
+              {
+                title: '状态',
+                dataIndex: 'is_drifted',
+                width: 100,
+                render: (v: boolean) => (v ? <Tag color="warning">有差异</Tag> : <Tag color="success">一致</Tag>),
+              },
+              {
+                title: 'dbt 有但库表缺失列',
+                dataIndex: 'missing_in_db',
+                render: (cols: string[]) => (cols.length ? cols.map((c) => <Tag color="error" key={c}>{c}</Tag>) : '—'),
+              },
+              {
+                title: '库表新增但 dbt 未写文档列',
+                dataIndex: 'undocumented_in_dbt',
+                render: (cols: string[]) => (cols.length ? cols.map((c) => <Tag color="orange" key={c}>{c}</Tag>) : '—'),
+              },
+            ]}
+          />
+        </Card>
+      )}
 
       {writebackResult && (
         <Card

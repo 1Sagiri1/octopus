@@ -23,6 +23,7 @@ import {
   StopOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
+import { getSavedAuthToken, getSavedSupersetUrl } from '../api/auth';
 import {
   governanceApi,
   type GovernedDashboard,
@@ -34,8 +35,8 @@ const { Text } = Typography;
 
 export function GovernancePanel() {
   const [msgApi, contextHolder] = message.useMessage();
-  const [supersetUrl, setSupersetUrl] = useState('http://localhost:8088');
-  const [supersetToken, setSupersetToken] = useState('');
+  const [supersetUrl, setSupersetUrl] = useState(getSavedSupersetUrl());
+  const [supersetToken, setSupersetToken] = useState(getSavedAuthToken());
 
   const [dashboards, setDashboards] = useState<GovernedDashboard[]>([]);
   const [loading, setLoading] = useState(false);

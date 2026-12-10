@@ -6,7 +6,6 @@ x-superset-env: &superset-env
   SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
   SUPERSET_MCP_AUTH_ENABLED: ${SUPERSET_MCP_AUTH_ENABLED:-true}
   SUPERSET_MCP_JWT_SECRET: ${SUPERSET_MCP_JWT_SECRET:-replace-me-with-strong-random-secret-key}
-  SUPERSET_MCP_DEV_USERNAME: ${SUPERSET_MCP_DEV_USERNAME:-admin}
 
 services:
   superset-db:
@@ -47,6 +46,7 @@ services:
       SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
     volumes:
       - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap_roles.py:/app/pythonpath/bootstrap_roles.py:ro
     depends_on:
       superset-db:
         condition: service_healthy
@@ -79,6 +79,7 @@ services:
       - "${SUPERSET_PORT:-8088}:8088"
     volumes:
       - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap_roles.py:/app/pythonpath/bootstrap_roles.py:ro
     depends_on:
       superset-init:
         condition: service_completed_successfully
@@ -100,6 +101,7 @@ services:
       - "${SUPERSET_MCP_PORT:-5008}:5008"
     volumes:
       - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap_roles.py:/app/pythonpath/bootstrap_roles.py:ro
     depends_on:
       superset-init:
         condition: service_completed_successfully
@@ -147,6 +149,44 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+
+  # Optional full-stack containerized Octopus backend + frontend:
+  # docker compose -f deploy/docker-compose.yml --profile fullstack up -d --build
+  octopus-api:
+    build:
+      context: ../backend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    profiles: ["fullstack"]
+    container_name: octopus-api
+    environment:
+      OCTOPUS_DATABASE_URL: postgresql+psycopg://octopus:octopus@octopus-db:5432/octopus
+      OCTOPUS_SUPERSET_BASE_URL: http://superset-app:8088
+      OCTOPUS_SUPERSET_MCP_URL: ${OCTOPUS_SUPERSET_MCP_URL:-http://localhost:5008/mcp}
+      OCTOPUS_PUBLIC_BASE_URL: ${OCTOPUS_PUBLIC_BASE_URL:-http://localhost:8000}
+      OCTOPUS_AUTH_ENABLED: ${OCTOPUS_AUTH_ENABLED:-true}
+      OCTOPUS_ENCRYPTION_KEY: ${OCTOPUS_ENCRYPTION_KEY:-}
+      OCTOPUS_ALLOWED_LOCAL_ROOTS: ${OCTOPUS_ALLOWED_LOCAL_ROOTS:-/srv/dbt}
+      OCTOPUS_CORS_ORIGINS: ${OCTOPUS_CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+    ports:
+      - "${OCTOPUS_API_PORT:-8000}:8000"
+    depends_on:
+      octopus-db:
+        condition: service_healthy
+      superset-app:
+        condition: service_started
+    restart: unless-stopped
+
+  octopus-web:
+    build:
+      context: ../frontend
+    profiles: ["fullstack"]
+    container_name: octopus-web
+    ports:
+      - "${OCTOPUS_WEB_PORT:-8080}:80"
+    depends_on:
+      - octopus-api
+    restart: unless-stopped
 
 volumes:
   superset_pgdata:
