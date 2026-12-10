@@ -31,6 +31,7 @@ class DbtProject(Base):
     adapter_type: Mapped[str] = mapped_column(String(32), default="clickhouse", nullable=False)
     superset_database_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     connector_type: Mapped[str] = mapped_column(String(32), default="upload", nullable=False)
+    local_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     connector_config_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     active_snapshot_id: Mapped[int | None] = mapped_column(
         Integer,

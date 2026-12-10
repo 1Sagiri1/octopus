@@ -214,3 +214,70 @@ def test_security_zip_slip_and_disallowed_extension_blocked(client: TestClient):
     )
     assert resp2.status_code == 400
     assert "unsupported file extension" in resp2.json()["detail"].lower()
+
+
+def test_local_directory_scan_sync_and_security_boundaries(
+    client: TestClient, tmp_path, monkeypatch
+):
+    from app.core.config import get_settings
+
+    # 1. Disabled by default when OCTOPUS_ALLOWED_LOCAL_ROOTS is unset
+    monkeypatch.delenv("OCTOPUS_ALLOWED_LOCAL_ROOTS", raising=False)
+    get_settings.cache_clear()
+
+    pid = client.post(
+        "/api/v1/dbt/projects",
+        json={
+            "name": "local-ro-dw",
+            "adapter_type": "clickhouse",
+            "connector_type": "local_ro",
+            "local_path": str(FIXTURE_DIR),
+        },
+    ).json()["id"]
+
+    disabled_resp = client.post(f"/api/v1/dbt/projects/{pid}/sync/local")
+    assert disabled_resp.status_code == 400
+    assert "disabled" in disabled_resp.json()["detail"].lower()
+
+    # 2. Allowed root enables automatic scanning of dbt_project.yml + models/ + target/*
+    monkeypatch.setenv("OCTOPUS_ALLOWED_LOCAL_ROOTS", f"{FIXTURE_DIR.parent},{tmp_path}")
+    get_settings.cache_clear()
+
+    ok_resp = client.post(f"/api/v1/dbt/projects/{pid}/sync/local")
+    assert ok_resp.status_code == 201
+    snap = ok_resp.json()
+    assert snap["status"] == "ready"
+    assert snap["trigger_type"] == "local_scan"
+    assert snap["has_manifest"] is True
+    assert snap["has_catalog"] is True
+    assert snap["has_run_results"] is True
+    assert snap["stats_json"]["model_count"] == 3
+    assert snap["stats_json"]["edge_count"] == 3
+
+    # 3. Path outside OCTOPUS_ALLOWED_LOCAL_ROOTS is blocked
+    outside_resp = client.post(
+        f"/api/v1/dbt/projects/{pid}/sync/local",
+        json={"local_path": "/etc"},
+    )
+    assert outside_resp.status_code == 400
+    assert "outside" in outside_resp.json()["detail"].lower()
+
+    # 4. Symlink escape inside an allowed project folder pointing outside is blocked
+    outside_secret = tmp_path / "outside_secret.yml"
+    outside_secret.write_text("models: [{name: leaked}]", encoding="utf-8")
+    proj_dir = tmp_path / "allowed_dbt_proj"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "models" / "escape.yml").symlink_to(outside_secret)
+
+    # Restrict allowed root to only proj_dir so outside_secret is outside project root
+    monkeypatch.setenv("OCTOPUS_ALLOWED_LOCAL_ROOTS", str(proj_dir))
+    get_settings.cache_clear()
+
+    symlink_resp = client.post(
+        f"/api/v1/dbt/projects/{pid}/sync/local",
+        json={"local_path": str(proj_dir)},
+    )
+    assert symlink_resp.status_code == 400
+    assert "symlink escape" in symlink_resp.json()["detail"].lower()
+
+    get_settings.cache_clear()

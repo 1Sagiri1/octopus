@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import SecurityValidationError
 from app.dbt_connector.ingestor import collect_uploaded_files, ingest_dbt_files
+from app.dbt_connector.local_scanner import scan_local_dbt_directory
 from app.metadata_catalog import service
 from app.metadata_catalog.schemas import (
     CatalogOverviewOut,
@@ -15,10 +17,12 @@ from app.metadata_catalog.schemas import (
     LayerRuleIn,
     LayerRuleOut,
     LineageGraphOut,
+    LocalSyncIn,
     ModelDetailOut,
     ModelSummaryOut,
     ProjectCreate,
     ProjectOut,
+    ProjectUpdate,
     SnapshotSummaryOut,
 )
 from app.models.entities import DatasetMapping, DbtProject, DbtSnapshot
@@ -61,6 +65,55 @@ def get_project(project_id: int, db: Session = Depends(get_db)):
     item = ProjectOut.model_validate(project)
     item.active_snapshot = SnapshotSummaryOut.model_validate(snap) if snap else None
     return item
+
+
+@router.patch("/projects/{project_id}", response_model=ProjectOut)
+def patch_project(project_id: int, payload: ProjectUpdate, db: Session = Depends(get_db)):
+    project = _get_project_or_404(db, project_id)
+    updated = service.update_project(db, project, payload)
+    snap = db.get(DbtSnapshot, updated.active_snapshot_id) if updated.active_snapshot_id else None
+    item = ProjectOut.model_validate(updated)
+    item.active_snapshot = SnapshotSummaryOut.model_validate(snap) if snap else None
+    return item
+
+
+@router.post(
+    "/projects/{project_id}/sync/local",
+    response_model=SnapshotSummaryOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def sync_local_directory(
+    project_id: int,
+    payload: LocalSyncIn | None = None,
+    db: Session = Depends(get_db),
+):
+    project = _get_project_or_404(db, project_id)
+    target_path = (
+        payload.local_path if payload and payload.local_path else project.local_path
+    ) or ""
+    actor = payload.actor if payload else "admin"
+    settings = get_settings()
+
+    try:
+        files, commit_hash = scan_local_dbt_directory(
+            target_path,
+            settings.allowed_local_root_paths,
+            max_total_bytes=settings.max_upload_bytes,
+            max_files=settings.max_zip_files,
+            max_yaml_bytes=settings.max_single_yaml_bytes,
+        )
+    except SecurityValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    snapshot = ingest_dbt_files(
+        db,
+        project,
+        files,
+        trigger_type="local_scan",
+        git_commit_hash=commit_hash,
+        actor=actor,
+    )
+    return SnapshotSummaryOut.model_validate(snapshot)
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -15,10 +15,10 @@
 docker compose -f deploy/docker-compose.phase1.yml up -d
 cp deploy/.env.example backend/.env
 
-# 安装依赖并启动 API
+# 安装依赖并启动 API（若需使用「服务器本地只读目录扫描」，设置允许的白名单父目录）
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload --port 8000
+OCTOPUS_ALLOWED_LOCAL_ROOTS=/path/to/your/dbt-root uv run uvicorn app.main:app --reload --port 8000
 ```
 
 运行自动化测试（包含真实 `dbt-clickhouse` 样例产物、血缘与安全边界测试）：

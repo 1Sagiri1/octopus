@@ -12,6 +12,7 @@ from app.metadata_catalog.schemas import (
     LineageGraphOut,
     LineageNodeOut,
     ProjectCreate,
+    ProjectUpdate,
 )
 from app.models.entities import (
     AuditLog,
@@ -33,6 +34,7 @@ def create_project(db: Session, payload: ProjectCreate, *, actor: str = "admin")
         adapter_type=payload.adapter_type,
         superset_database_id=payload.superset_database_id,
         connector_type=payload.connector_type,
+        local_path=payload.local_path.strip() if payload.local_path else None,
         sync_cron=payload.sync_cron,
     )
     db.add(project)
@@ -50,6 +52,37 @@ def create_project(db: Session, payload: ProjectCreate, *, actor: str = "admin")
             target_type="dbt_project",
             target_id=str(project.id),
             detail_json={"name": project.name, "adapter_type": project.adapter_type},
+        )
+    )
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def update_project(
+    db: Session, project: DbtProject, payload: ProjectUpdate, *, actor: str = "admin"
+) -> DbtProject:
+    if payload.description is not None:
+        project.description = payload.description.strip()
+    if payload.superset_database_id is not None:
+        project.superset_database_id = payload.superset_database_id
+    if payload.connector_type is not None:
+        project.connector_type = payload.connector_type
+    if payload.local_path is not None:
+        project.local_path = payload.local_path.strip() or None
+    if payload.sync_cron is not None:
+        project.sync_cron = payload.sync_cron.strip() or None
+
+    db.add(
+        AuditLog(
+            actor=actor,
+            action="dbt_project_updated",
+            target_type="dbt_project",
+            target_id=str(project.id),
+            detail_json={
+                "connector_type": project.connector_type,
+                "local_path": project.local_path,
+            },
         )
     )
     db.commit()

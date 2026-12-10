@@ -32,6 +32,7 @@ export interface DbtProject {
   adapter_type: string;
   superset_database_id: number | null;
   connector_type: string;
+  local_path: string | null;
   active_snapshot_id: number | null;
   created_at: string;
   updated_at: string;
@@ -165,12 +166,34 @@ export const dbtApi = {
     name: string;
     description: string;
     adapter_type: string;
+    connector_type?: string;
+    local_path?: string | null;
     superset_database_id?: number | null;
   }) =>
     request<DbtProject>('/api/v1/dbt/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    }),
+  updateProject: (
+    projectId: number,
+    payload: {
+      description?: string;
+      connector_type?: string;
+      local_path?: string | null;
+      superset_database_id?: number | null;
+    },
+  ) =>
+    request<DbtProject>(`/api/v1/dbt/projects/${projectId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  syncLocalDirectory: (projectId: number, localPath?: string) =>
+    request<SnapshotSummary>(`/api/v1/dbt/projects/${projectId}/sync/local`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(localPath ? { local_path: localPath } : {}),
     }),
   deleteProject: (projectId: number) =>
     request<void>(`/api/v1/dbt/projects/${projectId}`, { method: 'DELETE' }),

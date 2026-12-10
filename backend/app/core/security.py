@@ -57,6 +57,33 @@ def sanitize_relative_path(raw_name: str) -> str:
     return "/".join(parts)
 
 
+def validate_local_directory(raw_path: str, allowed_roots: list[Path]) -> Path:
+    """Validate that a local server path is inside configured read-only roots."""
+    if not allowed_roots:
+        raise SecurityValidationError(
+            "Local directory scanning is disabled. "
+            "Configure OCTOPUS_ALLOWED_LOCAL_ROOTS on the server first."
+        )
+    if not raw_path or not raw_path.strip():
+        raise SecurityValidationError("local_path must not be empty.")
+
+    candidate = Path(raw_path.strip()).expanduser()
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise SecurityValidationError(f"Configured local path does not exist: {raw_path}") from exc
+
+    if not resolved.is_dir():
+        raise SecurityValidationError(f"Configured local path is not a directory: {raw_path}")
+
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        raise SecurityValidationError(
+            f"Access denied: '{raw_path}' is outside OCTOPUS_ALLOWED_LOCAL_ROOTS."
+        )
+
+    return resolved
+
+
 def extract_zip_safely(
     zip_bytes: bytes,
     *,

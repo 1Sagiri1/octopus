@@ -39,7 +39,21 @@ class ProjectCreate(BaseModel):
     )
     superset_database_id: int | None = None
     connector_type: str = Field(default="upload", pattern="^(upload|git|local_ro)$")
+    local_path: str | None = Field(default=None, max_length=1024)
     sync_cron: str | None = None
+
+
+class ProjectUpdate(BaseModel):
+    description: str | None = None
+    superset_database_id: int | None = None
+    connector_type: str | None = Field(default=None, pattern="^(upload|git|local_ro)$")
+    local_path: str | None = Field(default=None, max_length=1024)
+    sync_cron: str | None = None
+
+
+class LocalSyncIn(BaseModel):
+    local_path: str | None = Field(default=None, max_length=1024)
+    actor: str = "admin"
 
 
 class SnapshotSummaryOut(BaseModel):
@@ -70,6 +84,7 @@ class ProjectOut(BaseModel):
     adapter_type: str
     superset_database_id: int | None
     connector_type: str
+    local_path: str | None = None
     active_snapshot_id: int | None
     sync_cron: str | None
     created_at: datetime

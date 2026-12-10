@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./octopus_dev.db"
     encryption_key: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    allowed_local_roots: str = ""
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MiB
     max_zip_files: int = 2000
     max_single_yaml_bytes: int = 5 * 1024 * 1024  # 5 MiB
@@ -22,6 +24,15 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def allowed_local_root_paths(self) -> list[Path]:
+        roots: list[Path] = []
+        for raw in self.allowed_local_roots.split(","):
+            item = raw.strip()
+            if item:
+                roots.append(Path(item).expanduser().resolve())
+        return roots
 
 
 @lru_cache

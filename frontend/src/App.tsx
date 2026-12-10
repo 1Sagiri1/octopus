@@ -33,11 +33,13 @@ import {
   CloudUploadOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  FolderOpenOutlined,
   InboxOutlined,
   LinkOutlined,
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 import {
   dbtApi,
@@ -93,6 +95,9 @@ export function App() {
   const [pendingFiles, setPendingFiles] = useState<UploadFile[]>([]);
   const [commitHash, setCommitHash] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [localPathInput, setLocalPathInput] = useState('');
+  const [syncingLocal, setSyncingLocal] = useState(false);
+  const [savingPath, setSavingPath] = useState(false);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -264,6 +269,57 @@ export function App() {
   };
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? null;
+
+  useEffect(() => {
+    setLocalPathInput(selectedProject?.local_path ?? '');
+  }, [selectedProject?.id, selectedProject?.local_path]);
+
+  const handleSaveLocalPath = async () => {
+    if (!selectedProjectId) return;
+    setSavingPath(true);
+    try {
+      await dbtApi.updateProject(selectedProjectId, {
+        connector_type: 'local_ro',
+        local_path: localPathInput.trim() || null,
+      });
+      msgApi.success('已保存服务器本地目录路径');
+      await loadProjects();
+    } catch (err) {
+      msgApi.error(`保存失败: ${(err as Error).message}`);
+    } finally {
+      setSavingPath(false);
+    }
+  };
+
+  const handleSyncLocal = async () => {
+    if (!selectedProjectId) return;
+    if (!localPathInput.trim()) {
+      msgApi.warning('请先填写服务器上的 dbt 项目绝对路径');
+      return;
+    }
+    setSyncingLocal(true);
+    try {
+      await dbtApi.updateProject(selectedProjectId, {
+        connector_type: 'local_ro',
+        local_path: localPathInput.trim(),
+      });
+      const snap = await dbtApi.syncLocalDirectory(selectedProjectId, localPathInput.trim());
+      if (snap.status === 'ready') {
+        msgApi.success(
+          `本地扫描同步成功（Snapshot #${snap.id}）：解析 ${snap.stats_json.model_count ?? 0} 个模型、${snap.stats_json.column_count ?? 0} 个字段`,
+        );
+        setActiveTab('catalog');
+      } else {
+        msgApi.warning('本地扫描失败，已保留原活跃快照，请检查解析错误明细');
+      }
+      await loadProjects();
+      await loadProjectData(selectedProjectId);
+    } catch (err) {
+      msgApi.error(`扫描失败: ${(err as Error).message}`);
+    } finally {
+      setSyncingLocal(false);
+    }
+  };
 
   return (
     <ConfigProvider
@@ -517,7 +573,12 @@ export function App() {
                       <Card
                         className="soft-card"
                         bordered={false}
-                        title={`导入 dbt 元数据产物 → ${selectedProject.name}`}
+                        title={
+                          <Space>
+                            <FolderOpenOutlined style={{ color: '#4f46e5' }} />
+                            服务器本地只读目录自动扫描（推荐同机部署）
+                          </Space>
+                        }
                         extra={
                           <Popconfirm
                             title="确认删除该项目？"
@@ -532,6 +593,41 @@ export function App() {
                             </Button>
                           </Popconfirm>
                         }
+                      >
+                        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                          <Text type="secondary">
+                            自动发现目录下的 <Text className="mono">dbt_project.yml</Text>、
+                            <Text className="mono">models/**/*.yml|sql</Text> 与{' '}
+                            <Text className="mono">target/manifest.json, catalog.json, run_results.json</Text>
+                            （路径须位于服务端环境变量 <Text className="mono">OCTOPUS_ALLOWED_LOCAL_ROOTS</Text> 白名单内）。
+                          </Text>
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            <Input
+                              className="mono"
+                              style={{ flex: 1, minWidth: 320 }}
+                              placeholder="例如：/srv/dbt/enterprise_dw"
+                              value={localPathInput}
+                              onChange={(e) => setLocalPathInput(e.target.value)}
+                            />
+                            <Button loading={savingPath} onClick={handleSaveLocalPath}>
+                              保存路径
+                            </Button>
+                            <Button
+                              type="primary"
+                              icon={<SyncOutlined />}
+                              loading={syncingLocal}
+                              onClick={handleSyncLocal}
+                            >
+                              立即扫描同步
+                            </Button>
+                          </div>
+                        </Space>
+                      </Card>
+
+                      <Card
+                        className="soft-card"
+                        bordered={false}
+                        title={`或手动导入 dbt 元数据产物 → ${selectedProject.name}`}
                       >
                         <Dragger
                           multiple
@@ -849,7 +945,11 @@ export function App() {
         okText="创建"
         cancelText="取消"
       >
-        <Form form={createForm} layout="vertical" initialValues={{ adapter_type: 'clickhouse' }}>
+        <Form
+          form={createForm}
+          layout="vertical"
+          initialValues={{ adapter_type: 'clickhouse', connector_type: 'local_ro' }}
+        >
           <Form.Item
             name="name"
             label="项目名称"
@@ -868,6 +968,17 @@ export function App() {
                 { value: 'mysql', label: 'MySQL' },
               ]}
             />
+          </Form.Item>
+          <Form.Item name="connector_type" label="默认接入方式">
+            <Select
+              options={[
+                { value: 'local_ro', label: '服务器本地只读目录（自动发现）' },
+                { value: 'upload', label: 'Web 文件 / ZIP 手动导入' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="local_path" label="服务器 dbt 项目路径（本地只读目录模式可选填）">
+            <Input className="mono" placeholder="例如：/srv/dbt/enterprise_dw" />
           </Form.Item>
           <Form.Item name="superset_database_id" label="关联 Superset Database ID（可选）">
             <InputNumber min={1} style={{ width: '100%' }} placeholder="Phase 2 联调 Superset 后可填入" />
