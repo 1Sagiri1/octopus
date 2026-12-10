@@ -275,6 +275,14 @@ class SupersetClient:
         query_obj: dict[str, Any] = {"row_limit": 1}
         if columns:
             query_obj["columns"] = columns[:10]
+        else:
+            query_obj["metrics"] = [
+                {
+                    "expressionType": "SQL",
+                    "sqlExpression": "COUNT(*)",
+                    "label": "probe_count",
+                }
+            ]
         payload = self._request(
             "POST",
             "/api/v1/chart/data",
