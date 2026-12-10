@@ -51,14 +51,14 @@ def _make_mock_superset_transport(recorded_puts: list[dict]) -> httpx.MockTransp
                         # Two duplicates for ads_warehouse_inventory_dashboard -> must be ambiguous!
                         {
                             "id": 201,
-                            "schema": "warehouse_ads",
+                            "schema": "warehouse",
                             "table_name": "ads_warehouse_inventory_dashboard",
                             "sql": None,
                             "database": {"id": 1, "database_name": "prod-mysql-dw"},
                         },
                         {
                             "id": 202,
-                            "schema": "warehouse_ads",
+                            "schema": "warehouse",
                             "table_name": "ads_warehouse_inventory_dashboard",
                             "sql": None,
                             "database": {"id": 1, "database_name": "prod-mysql-dw"},
@@ -66,9 +66,9 @@ def _make_mock_superset_transport(recorded_puts: list[dict]) -> httpx.MockTransp
                         # Virtual dataset must be ignored for physical 1:1 matching
                         {
                             "id": 301,
-                            "schema": "warehouse_dwd",
+                            "schema": "warehouse",
                             "table_name": "dwd_warehouse_product_inventory_di",
-                            "sql": "SELECT * FROM warehouse_dwd.dwd_warehouse_product_inventory_di",
+                            "sql": "SELECT * FROM warehouse.dwd_warehouse_product_inventory_di",
                             "database": {"id": 1, "database_name": "prod-mysql-dw"},
                         },
                     ],
