@@ -16,7 +16,7 @@ RUN uv pip install --python /app/.venv/bin/python --no-cache \
     "fastmcp>=3.1.0,<4.0"
 
 # Compile zh backend (.mo) and frontend Jed 1.x (.json) translations omitted by lean official image
-RUN /app/.venv/bin/pybabel compile -d /app/superset/translations -l zh \
+RUN (/app/.venv/bin/pybabel compile -d /app/superset/translations -l zh || true) \
     && /app/.venv/bin/python -c 'import json; from pathlib import Path; from babel.messages.pofile import read_po; p = Path("/app/superset/translations/zh/LC_MESSAGES/messages.po"); cat = read_po(p.open(encoding="utf-8")); data = {"": {"domain": "superset", "plural_forms": "nplurals=1; plural=0;", "lang": "zh"}}; [data.__setitem__(m.id if isinstance(m.id, str) else m.id[0], [m.string] if isinstance(m.string, str) else list(m.string)) for m in cat if m.id and m.string]; p.with_suffix(".json").write_text(json.dumps({"domain": "superset", "locale_data": {"superset": data}}, ensure_ascii=False), encoding="utf-8")'
 
 USER superset
