@@ -6,6 +6,8 @@ x-superset-env: &superset-env
   SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
   SUPERSET_MCP_AUTH_ENABLED: ${SUPERSET_MCP_AUTH_ENABLED:-true}
   SUPERSET_MCP_JWT_SECRET: ${SUPERSET_MCP_JWT_SECRET:-replace-me-with-strong-random-secret-key}
+  SUPERSET_APP_NAME: ${SUPERSET_APP_NAME:-Superset}
+  SUPERSET_APP_ICON: ${SUPERSET_APP_ICON:-/static/assets/images/superset-logo-horiz.png}
 
 services:
   superset-db:

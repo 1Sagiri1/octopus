@@ -18,6 +18,12 @@ LANGUAGES = {
     "en": {"flag": "us", "name": "English"},
 }
 
+# Branding (override via env vars for custom company logo without forking)
+APP_NAME = os.environ.get("SUPERSET_APP_NAME", "Superset")
+APP_ICON = os.environ.get("SUPERSET_APP_ICON", "/static/assets/images/superset-logo-horiz.png")
+LOGO_TOOLTIP = os.environ.get("SUPERSET_LOGO_TOOLTIP", APP_NAME)
+LOGO_TARGET_PATH = os.environ.get("SUPERSET_LOGO_TARGET_PATH", "/dashboard/list/")
+
 # Redis cache
 REDIS_HOST = os.environ.get("REDIS_HOST", "superset-redis")
 REDIS_PORT = int(os.environ.get("REDIS_PORT", "6379"))
