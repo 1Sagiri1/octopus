@@ -13,13 +13,16 @@ RUN if [ -n "${APT_MIRROR}" ]; then \
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-COPY pyproject.toml uv.lock ./
-RUN UV_INDEX_URL="${PIP_INDEX_URL}" uv sync --frozen --no-dev
-
+COPY pyproject.toml ./
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
+RUN uv venv /app/.venv \
+    && uv pip install --python /app/.venv/bin/python --index-url "${PIP_INDEX_URL}" --no-cache .
+
+ENV PATH="/app/.venv/bin:${PATH}"
+
 EXPOSE 8000
 
-CMD ["/bin/sh", "-c", "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["/bin/sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
