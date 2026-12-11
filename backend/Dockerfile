@@ -14,12 +14,12 @@ RUN if [ -n "${APT_MIRROR}" ]; then \
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 COPY pyproject.toml ./
+RUN uv venv /app/.venv \
+    && uv pip install --python /app/.venv/bin/python --index-url "${PIP_INDEX_URL}" --no-cache -r pyproject.toml
+
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
-
-RUN uv venv /app/.venv \
-    && uv pip install --python /app/.venv/bin/python --index-url "${PIP_INDEX_URL}" --no-cache .
 
 ENV PATH="/app/.venv/bin:${PATH}"
 
