@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 
 import pymysql
 
@@ -8,6 +9,7 @@ pymysql.install_as_MySQLdb()
 # Core security & metadata store
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
 SQLALCHEMY_DATABASE_URI = os.environ["SUPERSET_DATABASE_URI"]
+JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=int(os.environ.get("SUPERSET_JWT_EXPIRES_DAYS", "7")))
 
 # Redis cache
 REDIS_HOST = os.environ.get("REDIS_HOST", "superset-redis")
