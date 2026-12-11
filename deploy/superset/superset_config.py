@@ -11,6 +11,13 @@ SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
 SQLALCHEMY_DATABASE_URI = os.environ["SUPERSET_DATABASE_URI"]
 JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=int(os.environ.get("SUPERSET_JWT_EXPIRES_DAYS", "7")))
 
+# Default UI language: Simplified Chinese (with English toggle)
+BABEL_DEFAULT_LOCALE = os.environ.get("SUPERSET_DEFAULT_LOCALE", "zh")
+LANGUAGES = {
+    "zh": {"flag": "cn", "name": "简体中文"},
+    "en": {"flag": "us", "name": "English"},
+}
+
 # Redis cache
 REDIS_HOST = os.environ.get("REDIS_HOST", "superset-redis")
 REDIS_PORT = int(os.environ.get("REDIS_PORT", "6379"))
